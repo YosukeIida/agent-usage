@@ -2,7 +2,7 @@
 
 最小Workerのコミットは`0ee336f`．空の静的ページ，404を返すfetch handler，空のscheduled handlerを含む．最小版とAPI実装版の`cf build`が生成した`.cloudflare/output/v1/workers/default/worker.config.json`では，ルーティングは`domains: ["usage.iodine2.net"]`，Cronは`0 19 * * *`（毎日04:00 JST）．`workersDev`と`previewUrls`はともに`false`．Workers Logsとobservabilityは有効で，標本化率はともに1．Workerのアプリケーションログには要求のbodyやheaderを書かない．
 
-Node 22.23.4で`npm run typecheck`が成功し，MiniflareのD1に本番と同じmigrationを適用した回帰テストは32件すべて成功した．合成OTLPは20件を生成し，各1,600,000 bytesでSHA-256がすべて異なることを確認した．本番でのAccess，D1，CPU時間，Workers Logsのinvocation eventは未確認である．
+Node 22.23.4で`npm run typecheck`が成功し，MiniflareのD1に本番と同じmigrationを適用した回帰テストは32件すべて成功した．合成OTLPは20件を生成し，各1,600,000 bytesでSHA-256がすべて異なることを確認した．本番でのAccess，D1，CPU時間，Workers Logsのinvocation eventの確認は，末尾の「本番での確認（2026-12-05）」にある．
 
 ## 本番に設定するsecret
 
