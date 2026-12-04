@@ -1,0 +1,32 @@
+#!/usr/bin/env bash
+set +x
+set -euo pipefail
+export LC_ALL=C
+
+token_file=${AGENT_USAGE_TOKEN_FILE:-$HOME/.config/agent-usage/token.env}
+if [[ ! -f $token_file || ! -r $token_file ]] || ! { exec 3<"$token_file"; } 2>/dev/null; then
+  echo 'agent-usage-headers: token file is missing or unreadable' >&2
+  exit 1
+fi
+while IFS= read -r line <&3 || [[ -n $line ]]; do
+  case $line in
+    AGENT_USAGE_CLIENT_ID=*) client_id=${line#*=} ;;
+    AGENT_USAGE_CLIENT_SECRET=*) client_secret=${line#*=} ;;
+  esac
+done
+exec 3<&-
+if [[ ! ${client_id:-} =~ ^[!-~]+$ || ! ${client_secret:-} =~ ^[!-~]+$ ]]; then
+  echo 'agent-usage-headers: missing or invalid token entries' >&2
+  exit 1
+fi
+if ! machine=$(scutil --get LocalHostName 2>/dev/null) || [[ -z $machine ]]; then
+  echo 'agent-usage-headers: unable to read LocalHostName' >&2
+  exit 1
+fi
+
+printf '%s\n' "$client_id" "$client_secret" "$machine" | jq -Rn '
+  [inputs] | {
+    "CF-Access-Client-Id": .[0],
+    "CF-Access-Client-Secret": .[1],
+    "X-Agent-Usage-Machine": .[2]
+  }'

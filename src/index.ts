@@ -1,7 +1,6 @@
 import { Hono } from 'hono'
 import { createMiddleware } from 'hono/factory'
-import { jwk } from 'hono/jwk'
-import type { JWTPayload } from 'hono/utils/jwt/types'
+import { Jwt } from 'hono/utils/jwt'
 import { dayMs, InvalidRequest, label } from './db'
 import { importCapture } from './import'
 import { metrics } from './metrics'
@@ -15,7 +14,7 @@ export type Bindings = {
   ACCESS_SERVICE_CLIENT_ID: string
   ACCESS_VIEW_EMAILS: string
 }
-type Env = { Bindings: Bindings; Variables: { jwtPayload: JWTPayload } }
+type Env = { Bindings: Bindings }
 
 function access(ingest: boolean) {
   return createMiddleware<Env>(async (c, next) => {
@@ -23,23 +22,16 @@ function access(ingest: boolean) {
     const issuer = `https://${c.env.ACCESS_TEAM_DOMAIN}`
     const aud = ingest ? c.env.ACCESS_INGEST_AUD : c.env.ACCESS_VIEW_AUD
     if (!token || !aud || !c.env.ACCESS_TEAM_DOMAIN) return c.body(null, 403)
-    const verifier = jwk({
-      alg: ['RS256'],
-      headerName: 'Cf-Access-Jwt-Assertion',
-      jwks_uri: issuer + '/cdn-cgi/access/certs',
-      verification: { aud, iss: issuer, exp: true, nbf: true },
-    })
-    const request = c.req.raw
-    // Hono の Bearer 形式に合わせる際に受信 body を複製しないよう、検証用 Request を使う。
-    c.req.raw = new Request(request.url, { headers: { 'Cf-Access-Jwt-Assertion': 'Bearer ' + token } })
+    let claims
     try {
-      await verifier(c, async () => {})
+      claims = await Jwt.verifyWithJwks(token, {
+        allowedAlgorithms: ['RS256'],
+        jwks_uri: issuer + '/cdn-cgi/access/certs',
+        verification: { aud, iss: issuer, exp: true, nbf: true },
+      })
     } catch {
       return c.body(null, 403)
-    } finally {
-      c.req.raw = request
     }
-    const claims = c.get('jwtPayload')
     if (typeof claims.exp !== 'number' || !Number.isFinite(claims.exp)
       || (claims.nbf !== undefined && (typeof claims.nbf !== 'number' || !Number.isFinite(claims.nbf)))) {
       return c.body(null, 403)

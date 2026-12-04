@@ -1,0 +1,80 @@
+#!/usr/bin/env bash
+set +x
+set -euo pipefail
+export LC_ALL=C
+umask 077
+shopt -s nullglob
+
+fail() { printf 'agent-usage-sync: %s\n' "$1" >&2; return 1; }
+[[ $(date +%z) == +0900 ]] || { fail 'machine timezone must be +0900'; exit 1; }
+today=$(date +%F)
+machine=$(scutil --get LocalHostName)
+[[ -n $machine ]] || { fail 'unable to read LocalHostName'; exit 1; }
+
+backfill=$HOME/.local/share/agent-usage/backfill
+imported=$backfill/imported
+state=$HOME/.local/state/agent-usage
+mkdir -p "$imported" "$state"
+scratch=$(mktemp -d "$state/.sync.XXXXXXXX")
+trap 'rm -rf -- "$scratch"' EXIT
+
+day_seconds() {
+  local day=$1 normalized
+  [[ $day =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]] || return 1
+  normalized=$(/bin/date -j -u -f '%F %T' "$day 00:00:00" '+%F' 2>/dev/null) || return 1
+  [[ $normalized == "$day" ]] || return 1
+  /bin/date -j -u -f '%F %T' "$day 00:00:00" '+%s'
+}
+
+today_seconds=$(day_seconds "$today")
+sync_tool() {
+  local tool=$1 file name last_file from='' from_seconds elapsed days=365 missing_end
+  last_file=$state/last-sync-$tool
+  for file in "$backfill"/*_"$tool".json; do
+    agent-usage-import "$file" || return 1
+    mv -- "$file" "$imported/" || return 1
+  done
+
+  if [[ -e $last_file ]]; then
+    from=$(cat "$last_file") || return 1
+    [[ -n $from ]] || { fail "$tool: empty last-sync date"; return 1; }
+  else
+    for file in "$imported"/*_+0900_"$tool".json; do
+      name=${file##*/}
+      from=${name:0:10}
+    done
+  fi
+
+  if [[ -n $from ]]; then
+    from_seconds=$(day_seconds "$from") || { fail "$tool: invalid start date"; return 1; }
+    elapsed=$(( (today_seconds - from_seconds) / 86400 ))
+    (( elapsed >= 0 )) || { fail "$tool: start date is in the future"; return 1; }
+    days=$(( elapsed + 1 ))
+    if (( days > 28 )); then
+      missing_end=$(/bin/date -u -r "$(( today_seconds - 28 * 86400 ))" +%F) || return 1
+      printf 'agent-usage-sync: %s missing coverage %s through %s\n' "$tool" "$from" "$missing_end" >&2
+      days=28
+    elif (( days < 14 )); then
+      days=14
+    fi
+  fi
+
+  file=$scratch/${today}_${machine}_+0900_${tool}.json
+  if ! codexbar cost --provider "$tool" --format json --days "$days" >"$file" 2>/dev/null; then
+    fail "$tool: codexbar collection failed"
+    return 1
+  fi
+  agent-usage-import "$file" || return 1
+  printf '%s\n' "$today" >"$scratch/last-sync-$tool" || return 1
+  mv -- "$scratch/last-sync-$tool" "$last_file" || return 1
+  printf 'agent-usage-sync: %s synchronized (%s days)\n' "$tool" "$days"
+}
+
+status=0
+for tool in claude codex; do
+  if ! sync_tool "$tool"; then
+    printf 'agent-usage-sync: %s synchronization failed\n' "$tool" >&2
+    status=1
+  fi
+done
+exit "$status"

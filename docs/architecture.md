@@ -302,7 +302,7 @@ codexbarが選ばれた（日・機体・ツール）では，モデル別の内
 
 ## 技術の選定
 
-- **Worker**：TypeScriptとHono．Cloudflare Workersで標準的に使われ，先行のccunified-dashboard・cc-monitor-workerも採用している．JWTの検証は，Honoの`jwk` middleware（JWKSで署名と期限を検証）を使い，aud・issuer・主体の照合がそのoptionsで足りなければpayloadを照合する
+- **Worker**：TypeScriptとHono．Cloudflare Workersで標準的に使われ，先行のccunified-dashboard・cc-monitor-workerも採用している．JWTの検証はHonoの`Jwt.verifyWithJwks`に署名方式・issuer・audience・期限の検証を指定し，検証済みのclaimで主体を照合する
 - **DB**：D1．保存期間の期限が無く，Workerからbindingで使える
 - **画面**：Workers Static Assetsに置くHTMLとTypeScript．グラフはcdnjsのChart.js（版を固定）
 - **テスト**：vitestと`@cloudflare/vitest-plugin`

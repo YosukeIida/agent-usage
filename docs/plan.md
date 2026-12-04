@@ -242,7 +242,6 @@ U2の採取が無い場合は，フェーズ7の時点の採取だけになり�
 | D1の容量（Freeは1DB 500MB） | フェーズ2で，1日の`activity`の行数から1年の増え方を見積もる | 見積もりで3年以内に上限の50%に届くなら，古い`activity`を消すCron Triggerを足す．日別の合計（`daily`）は消さない |
 | CodexのTUIがdaemonを経由する条件 | フェーズ2．その後はCodexを更新したときに，起動IDの無い利用量の割合で | I17．割合が大きくなったらE4として扱う |
 | service tokenのJWTに`common_name`があるか | フェーズ1 | 無ければ，JWTの中でservice tokenを識別するclaimに替える．pathごとのaudの照合は変えない |
-| Honoの`jwk` middlewareでaud・issuerを照合できるか | フェーズ1 | できなければpayloadを照合する |
 | OTelとcodexbarの差の大きさ | フェーズ5 | フェーズ5の表 |
 | cf（1.0.0-rc.7）と`@cloudflare/vite-plugin`（2.0のrc）で，build・deploy・custom domain・Cron Triggerが通るか | フェーズ1の最初 | rcの不具合で進めなくなったら，wranglerに切り替える．`wrangler.jsonc`に同じWorkerの名前・D1のID・custom domain・Cron Triggerを書き，buildはwranglerのbundlerにする．wranglerのログインにはuserの同意が必要なので，U1と同じ操作を頼み，切り替えたことを報告する |
 | cfのログインのscopeを`--scopes`で絞れるか | U1 | 絞って断られたら既定で要求し，許可の画面で不要なscopeを外す |

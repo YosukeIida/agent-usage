@@ -1,0 +1,83 @@
+#!/usr/bin/env bash
+set +x
+set -euo pipefail
+umask 077
+
+fail() { printf 'agent-usage-import: %s\n' "$1" >&2; exit 1; }
+[[ $# == 1 ]] || fail 'usage: agent-usage-import <capture.json>'
+[[ $(date +%z) == +0900 ]] || fail 'machine timezone must be +0900'
+file=$1
+name=${file##*/}
+[[ $name =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}_.+_\+0900_(claude|codex)\.json$ ]] ||
+  fail 'capture filename must contain the date, machine, +0900 and provider'
+tool=${BASH_REMATCH[1]}
+[[ -f $file && -r $file ]] || fail 'capture file is missing or unreadable'
+
+scratch=$(mktemp -d) || fail 'unable to create temporary directory'
+trap 'rm -rf -- "$scratch"' EXIT
+capture=$scratch/capture.json
+if ! jq -cse --arg tool "$tool" '
+if length != 1 then error("expected one JSON document") else .[0] end |
+def count_value:
+  if type == "number" and isfinite and . >= 0 then . else error("invalid numeric value") end;
+
+def calendar_day:
+  if type == "string" and test("^[0-9]{4}-[0-9]{2}-[0-9]{2}$")
+     and ((. + "T00:00:00Z" | fromdateiso8601 | strftime("%Y-%m-%d")) == .)
+  then . else error("invalid date") end;
+
+if type != "array" or length != 1 then error("expected one provider") else .[0] end
+| if .provider != $tool or (.daily | type) != "array" then error("unexpected provider or daily data") else . end
+| {
+    tool: .provider,
+    captured_at: (.updatedAt | sub("\\.[0-9]+Z$"; "Z") | fromdateiso8601),
+    days: [.daily[] | {
+      day: (.date | calendar_day),
+      inputTokens: (.inputTokens | count_value),
+      outputTokens: (.outputTokens | count_value),
+      cacheReadTokens: (.cacheReadTokens | count_value),
+      cacheCreationTokens: ((.cacheCreationTokens // 0) | count_value),
+      modelBreakdowns: (.modelBreakdowns | if type != "array" then error("invalid model breakdowns") else
+        map({modelName, totalTokens: (.totalTokens | count_value), cost: (.cost | count_value)})
+        end)
+    }] | sort_by(.day)
+  }
+| if (.days | (map(.day) | unique | length) != length) then error("duplicate days") else . end
+' <"$file" >"$capture" 2>/dev/null; then
+  fail 'invalid CodexBar capture'
+fi
+
+count=$(jq -r '.days | length' "$capture")
+(( count > 0 )) || exit 0
+
+# secret がプロセスの引数に出ないよう、curl には権限を絞ったファイルでヘッダーを渡す。
+if ! agent-usage-headers | jq -er 'to_entries[] | "\(.key): \(.value)"' >"$scratch/headers"; then
+  fail 'unable to prepare request headers'
+fi
+
+send() {
+  local start=$1 length=$2 status
+  if ! status=$(jq -c --argjson start "$start" --argjson length "$length" \
+    '.days |= .[$start:$start+$length]' "$capture" |
+    curl --disable --silent --connect-timeout 10 --max-time 120 \
+      --header "@$scratch/headers" --header 'Content-Type: application/json' \
+      --data-binary @- --output /dev/null --write-out '%{http_code}' \
+      'https://usage.iodine2.net/v1/import/codexbar'); then
+    fail 'request failed'
+  fi
+  case $status in
+    200) return 0 ;;
+    413) return 13 ;;
+    *) fail "request returned HTTP $status" ;;
+  esac
+}
+
+for (( start=0; start<count; start+=7 )); do
+  length=$(( count - start ))
+  if (( length > 7 )); then length=7; fi
+  if send "$start" "$length"; then continue; fi
+  (( length > 1 )) || fail 'single-day import returned HTTP 413'
+  for (( i=start; i<start+length; i++ )); do
+    send "$i" 1 || fail 'single-day import returned HTTP 413'
+  done
+done

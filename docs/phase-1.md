@@ -2,7 +2,7 @@
 
 最小 Worker のコミットは `0ee336f`。空の静的ページ、404 を返す fetch handler、空の scheduled handler を含む。最小版と API 実装版の `cf build` が生成した `.cloudflare/output/v1/workers/default/worker.config.json` では、ルーティングは `domains: ["usage.iodine2.net"]`、Cron は `0 19 * * *`（毎日 04:00 JST）。`workersDev` と `previewUrls` はともに `false`。Workers Logs と observability は有効で、標本化率はともに 1。Worker のアプリケーションログには要求の body や header を書かない。
 
-Node 22.23.4 で `npm run typecheck` が成功し、Miniflare の D1 に本番と同じ migration を適用した回帰テストは32件すべて成功した。合成 OTLP は20件を生成し、各1,600,000 bytesで SHA-256 がすべて異なることを確認した。本番での Access、D1、CPU 時間、Workers Logs の invocation event は未確認である。I12 の毎晩の取り込みは、計画のフェーズ3で扱う機体側の作業として残っている。
+Node 22.23.4 で `npm run typecheck` が成功し、Miniflare の D1 に本番と同じ migration を適用した回帰テストは32件すべて成功した。合成 OTLP は20件を生成し、各1,600,000 bytesで SHA-256 がすべて異なることを確認した。本番での Access、D1、CPU 時間、Workers Logs の invocation event は未確認である。
 
 ## 本番に設定する secret
 
@@ -42,7 +42,7 @@ API 実装版の D1 には `migrations/0001_initial.sql` を適用する。本�
 node scripts/synthetic-codex.mjs phase1-01 > /tmp/codex-phase1-01.json
 ```
 
-引数を変えると要求ごとの識別子が変わる。出力は 1,600,000 bytes。1要求は入力 50、キャッシュ読み込み 40、キャッシュ書き込み 10、出力 20 の計120トークンを加算する。本番の CPU 試験では20通分のファイルを生成し、各応答の `cf-ray` で invocation event に対応づける。再送試験には、生成済みの同一ファイルと同一の機体名を使う。
+引数を変えると要求ごとの識別子が変わる。出力は 1,600,000 bytes。実測に合わせて histogram 47個と sum 27個を置き、最大514 bucketの histogram datapoint を272個の構成に追加して大きさを調整する。1要求は入力 50、キャッシュ読み込み 40、キャッシュ書き込み 10、出力 20 の計120トークンを加算する。本番の CPU 試験では20通分のファイルを生成し、各応答の `cf-ray` で invocation event に対応づける。再送試験には、生成済みの同一ファイルと同一の機体名を使う。
 
 `seen_requests` は機体名の列を持たない。合成データ確認後にこの表から試験分だけを消す場合は、送信に使った機体名、改行、保存した body の順で連結したバイト列の SHA-256 をキーに用いる。
 
