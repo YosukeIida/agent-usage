@@ -2,46 +2,80 @@
 
 ## 目的
 
-複数の機体で動く Claude Code・Codex の利用量（トークン数と費用）を、今月・直近30日・直近90日の期間で合算して見る。セッションの時間帯は、cc-calendar のような週のカレンダーで見る。後で、秘書の VM の OpenClaw（Codex のモデルとローカルのモデル）の利用量も足せる形にする。
+複数の機体で動くClaude Code・Codexの利用量（トークン数と費用）を，今月・直近30日・直近90日の期間で合算して見る．セッションの時間帯は，cc-calendarのような週のカレンダーで見る．後で，秘書のVMのOpenClaw（Codexのモデルとローカルのモデル）の利用量も足せる形にする．
 
 ## 完成の定義
 
-Mac Studio と MacBook Air の Claude Code・Codex の利用量が、ダッシュボードの今月・直近30日・直近90日の表示と、週のカレンダーに出ている。OTel を有効にする前の分は、codexbar の記録から取り込まれている。
+次の4つがそろった状態を完成とする．
 
-agent が確かめられる範囲（フェーズ1〜6）と、user の操作が要る範囲（フェーズ7 の一部）を分けて書く。
+- Mac StudioとMacBook AirのClaude Code・Codexの新しい利用量が，OTelでD1に届いている
+- 両機体の，OTelを有効にする前の分が，codexbarの採取から取り込まれている
+- 本番のダッシュボードで，今月・直近30日・直近90日の表示と，週のカレンダーが見られる
+- OTelとcodexbarの照合の結果が，docsに記録されている
 
-## go の前に決めること
+## goの後，userの判断なしで完成まで進められるか
 
-### D1 Workers の plan
+フェーズ1〜6は，goの後にuserの判断なしで進められる．ただし，すべてがgoの当日に終わるわけではない．
 
-Codex は 1 回の送信が約1MB である（`codex exec` の終了時の送信で 2 回観測）。Workers Free の CPU 時間の上限は 1 要求 10ms で、Cloudflare の文書は「大きな payload を parse する処理は 10〜20ms かかる」と書いている。上限を続けて超えると要求は打ち切られ、その送信の Codex の利用量は失われる。
+| 範囲 | フェーズ | 終わる時期 | 前提 |
+|---|---|---|---|
+| agentが続けて進める | 1〜4・6 | goの当日 | U1が済み，D1で(a)を選んだならU4も済んでいる |
+| 丸1日分の記録が必要 | 5 | 設定反映日の翌日から7日以内 | userが翌日以降に作業の再開を頼む（判断は不要） |
+| userの操作が必要 | 7 | userがMacBook Airを起動し，`darwin-switch`を実行した後 | U2が済んでいる |
 
-- **(a) Workers Paid（$5/月）を先に契約する（推奨）**：CPU は 1 要求 30 秒、D1 の書き込みは月 5,000 万行、1 DB 10GB になる。`activity` の行も期限なく残せる。
-- **(b) Free で始める**：deploy した後に CPU 時間を観測し、上限を超えるなら、Codex だけを codexbar の夜間の取り込み（各機体の launchd）に切り替える。その場合、Codex のカレンダーは出ない。`activity` の行は 400 日で消す（1 DB 500MB の上限のため）。
+途中で止まって報告するのは，計画の前提が崩れたとき（例：Accessで受け口のappを分けられない，CodexのOTelがWorkerに届かない）と，CloudflareやGitHubのOAuthの再同意を求められたときだけである．計測の結果で分かれる点（フェーズ2の表）は，分岐を先に決めてあるので止まらない．
 
-### D2 deploy の設定を public の repo に入れるか
+## goの前に決めること
 
-`wrangler.jsonc` には、D1 の database ID と custom domain の名前を書く必要がある。
+### D1 Workersのplan
 
-- **(a) public の repo に入れる（推奨）**：どちらも秘密ではない。D1 の ID は Cloudflare の認証が無ければ使えない。domain は、dotfiles（public）で既に他のサービスの名前を出している。
-- **(b) dotfiles-private に置き、deploy の時に写す**：手順が 1 つ増える。
+Codexの1回の送信は1.0〜1.6MBである．大半は内部の診断のmetricで，利用量は1ターンあたり6〜12個のdatapointにすぎないが，WorkerはJSONの全体をparseする必要がある．Workers FreeのCPU時間の上限は1要求10msで，Cloudflareの文書は大きなpayloadのparseに10〜20msかかると書いている．D1の書き込みの行数（Freeは1日10万行）は，1要求あたり約10行の見積もりでは足りる見込みで，判断を分けるのはCPU時間である．
 
-秘密（service token）と機体名は、どちらの場合も repo に入れない。
+- **(a) Workers Paid（$5/月）を先に契約する（推奨）**：CPUは1要求30秒（既定），D1の書き込みは月5,000万行，1DB 10GBになる．計測の結果を待たずに，Codexのカレンダーまで作れる．
+- **(b) Freeで始める**：フェーズ1・2でCPU時間を計測する．Codexの要求が上限を超えたら，CodexのOTelを止め，Codexの合計は毎晩のcodexbarの取り込みだけにする．その場合，Codexのカレンダーは出ない．後でuserがPaidを契約すれば戻せる．
+
+### D2 deployの設定をpublicのrepoに入れるか
+
+`wrangler.jsonc`とWorkerの変数には，D1のdatabase ID，custom domainの名前，Accessのteam domain，2つのappのaudを書く．
+
+- **(a) publicのrepoに入れる（推奨）**：どれも秘密ではない．D1のIDとaudは，Cloudflareの認証が無ければ使えない．domainは，dotfiles（public）が既に同じdomainの他のsubdomainを出している．
+- **(b) dotfiles-privateに置き，deployの時に写す**：手順が1つ増える．
+
+service tokenの値・client IDと機体名は，どちらの場合もrepoに入れない．
 
 ### D3 ダッシュボードに入れる人
 
-Access のログイン（GitHub か OTP）で、許可するメールアドレスを決める。Cloudflare の account には、既存の再利用できる policy がある。
+Accessのログイン（GitHubかOTP）で許可するメールアドレスを決める．既定はuserの1件である．
 
-## go の前の user の作業
+## goの範囲
+
+goの後，agentは次の操作を聞かずに行う．
+
+- GitHubで`YosukeIida/agent-usage`をpublicで作り，pushする
+- CloudflareでD1を作り，Workerをdeployし，custom domain・Accessの2つのapp・policy・service token（期限1年）・Workerのsecretを作る
+- 合成の試験データをD1に書き，確かめた後に消す（機体名`synthetic-test`の行だけ）
+- dotfilesとdotfiles-privateの変更（settings.json・config.toml・shim・launchd・agenixのsecret・flake inputの追加とflake.lockの更新）のcommitとpush
+- Mac Studioでの`darwin-switch`の実行と，launchdのjobの手動の実行
+- 実装と計測のために，Codex・Claude Codeをhcの端末で起動する
+- userのChrome（GitHubでログイン済み）で本番のダッシュボードを開いて確かめる．GitHubの同意の画面・パスワード・2段階認証が出たら，そこでuserに渡す
+
+次の操作はgoの範囲に入れない．
+
+- 起動済みのClaude Code・Codexのセッションと，Codexのdaemonの再起動．設定は，次に起動したセッションから効く
+- MacBook Airの操作（フェーズ7でuserが行う）
+- Workers Paidの契約（U4）
+- 合成の試験データ以外のD1の行の削除
+
+## goの前のuserの作業
 
 | # | 作業 | 理由 |
 |---|---|---|
-| U1 | `wrangler login` の同意を押す（agent が起動し、ブラウザに出る許可の画面で user が押す） | wrangler の OAuth が期限切れで、更新に失敗した |
-| U2 | MacBook Air で、今日のうちに過去分を保存する（下のコマンド） | Claude Code は古い会話の記録を消すので、取り込める範囲が日々減る |
-| U3 | Mac Studio の Claude Code に再ログインする（`claude auth login`、2026-12-05〜08 の前） | サインインの期限が近く、実装を担う Claude Code が止まる |
-| U4 | D1 で (a) を選んだら、Cloudflare のダッシュボードで Workers Paid を契約する | 有料の plan は API で契約できない |
+| U1 | `wrangler login`の同意を押す（agentが起動し，ブラウザに出る許可の画面でuserが押す） | wranglerのOAuthが期限切れで，更新に失敗した |
+| U2 | MacBook Airで，今日のうちに過去分を保存する（下のコマンド） | Claude Codeは30日より古い会話の記録を消すので，取り込める範囲が日々減る |
+| U3 | Mac StudioのClaude Codeに再ログインする（`claude auth login`，2026-12-05〜08の前） | サインインの期限が近く，実装を担うClaude Codeが止まる |
+| U4 | D1で(a)を選んだら，CloudflareのダッシュボードでWorkers Paidを契約する | 有料のplanはAPIで契約できない |
 
-U2 のコマンド（MacBook Air の端末で実行する）:
+U2のコマンド（MacBook Airの端末で実行する）：
 
 ```sh
 d=~/.local/share/agent-usage/backfill; mkdir -p "$d"
@@ -49,112 +83,150 @@ for p in claude codex; do codexbar cost --provider "$p" --format json --days 365
 ls -la "$d"
 ```
 
+保存した採取は，フェーズ7で`darwin-switch`を実行した後，launchdのjobが自動で取り込む．
+
 ## フェーズ
 
-各フェーズは、前のフェーズが動く状態で終わってから始める。実装（コード・テスト・migration・deploy）は Codex（`cx personal`、hc の端末）が行い、Claude が指示・レビュー・Cloudflare Access と agenix の操作・照合を行う。
+各フェーズは，前のフェーズが動く状態で終わってから始める．実装（コード・テスト・migration・deploy）はCodex（`cx personal`，hcの端末）が行い，Claudeが指示・レビュー・Cloudflare Accessとagenixの操作・照合を行う．
 
-### フェーズ1 受け口の最小版を deploy する
+### フェーズ1 受け口と取り込みのAPIをdeployする
 
-**goal**：合成の OTLP の要求を service token 付きで送ると、D1 に日別の行と 5分枠の行ができ、service token の無い要求は Access で止まる状態にする。
+**goal**：合成のOTLPの要求と合成のcodexbarの採取をservice token付きで送ると，本番のD1に期待どおりの行ができ，pathごとの認証の分離がWorkerとAccessの両方で効いている状態にする．
 
-- repo の土台：nix の devshell（node・wrangler）、TypeScript・Hono・vitest・`@cloudflare/vitest-pool-workers`
-- D1 の schema の migration（architecture.md の schema）
-- `/v1/metrics`：Claude Code と Codex の OTLP JSON を変換し、不変条件 I1〜I11 を守って足し込む
-- `Cf-Access-Jwt-Assertion` の検証
-- `wrangler.jsonc`：custom domain、`workers_dev = false`、`preview_urls = false`、Cron Trigger
-- Access：閲覧の app、受け口の app、service token（Claude が Cloudflare の API で作る）
-- service token を agenix に入れる（Claude）
+作業
 
-**終わりの条件**
-- architecture.md の「回帰の確認」のテストがすべて通る
-- 合成の要求を service token 付きで送ると 200 が返り、D1 に期待どおりの行ができる
-- service token の無い要求が Worker に届かない
-- `*.workers.dev` の URL で Worker に届かない
+- repoの土台：nixのdevshell（node・wrangler），TypeScript・Hono・vitest・`@cloudflare/vitest-pool-workers`
+- D1のschemaのmigration（architecture.mdのschema）
+- `/v1/metrics`・`/v1/import/codexbar`・`/api/summary`・`/api/activity`と，不変条件I1〜I17のすべて
+- JWTの検証（pathごとのaud・issuer・主体）
+- `wrangler.jsonc`：custom domain，`workers_dev = false`，`preview_urls = false`，Cron Trigger，Workers Logs
+- Access：閲覧のapp，受け口のapp，service token（ClaudeがCloudflareのAPIで作る）
+- service tokenをagenixに入れ，期限の日付をdotfiles-privateに記録する（Claude）
+- service tokenの更新の手順書（新しいtokenを作る，agenixを差し替える，両機体に反映する，古いtokenを消す）
+- 1.6MB相当の合成のCodexの要求を作るスクリプト（個人の情報を含まない）
 
-### フェーズ2 Mac Studio から送り始める
+終わりの条件
 
-**goal**：Mac Studio の Claude Code と Codex の利用量が、dotfiles の設定だけで Worker に届き、D1 に入る状態にする。
+- architecture.mdの「回帰の確認」のテストがすべて通る
+- 本番で，合成のOTLPの要求と合成の採取をservice token付きで送ると200が返り，D1に期待どおりの行ができる．確かめた後，その行を消す
+- 本番で，service tokenの無い要求がWorkerに届かない（Accessのログインに転送される）
+- 本番で，service tokenで`/api/summary`を呼ぶと403になる
+- `*.workers.dev`とpreview URLでWorkerに届かない
+- 1.6MB相当の合成のCodexの要求の，CPU時間（Workers Logs）とD1の書き込み行数を記録した
 
-- dotfiles：header を出すスクリプト（agenix が復号した service token と機体名を JSON で出す）、`claude/settings.json` の `env` と `otelHeadersHelper`、`codex/config.toml` の `[otel]`、agent-switch の shim での project と起動ID
-- dotfiles-private：agenix の secret の宣言と配置
-- `darwin-switch` で反映し、機体×ツールごとに OTel の開始日（T0）を記録する
+### フェーズ2 Mac Studioから送り始める
 
-**計測と分岐**（どの分岐も user の判断を要しない）
+**goal**：Mac StudioのClaude CodeとCodexの利用量が，dotfilesの設定だけでWorkerに届き，D1に入る状態にする．
+
+作業
+
+- dotfiles：flake inputにこのrepoを足し，`client/`のスクリプトをPATHに置く．`claude/settings.json`の`env`と`otelHeadersHelper`，`codex/config.toml`の`[otel]`，agent-switchのshimでのprojectと起動ID
+- dotfiles-private：agenixのsecretの宣言と配置
+- `darwin-switch`で反映し，機体×ツールごとに設定反映日を記録する
+- 計測のために，新しいClaude CodeとCodexのセッションをhcの端末で起動する
+
+計測と分岐（どの分岐もuserの判断を要しない）
 
 | 計測 | 分岐 |
 |---|---|
-| 対話のセッションが、何もしていない間も送るか | 送るなら、`OTEL_METRIC_EXPORT_INTERVAL` を 300000（5分）に延ばす |
-| Worker の 1 要求の CPU 時間（Workers の observability） | D1 で (b) を選び、Codex の要求が上限を超えるなら、Codex を codexbar の夜間の取り込みに切り替える |
-| Codex の対話のセッションが app-server の常駐プロセスにつながるとき、どのプロセスが送り、どの project が付くか | 常駐プロセスが送るなら、Codex の `activity` の project は空にし、そのことを文書に書く |
-| D1 の 1 日の書き込み行数 | D1 で (b) を選び、上限の 50% を超えるなら、送信の間隔を延ばす |
+| Claude Codeの対話のセッションが，起動直後の無操作と，1回使った後の無操作で，要求を送るか（それぞれ3周期以上） | 無操作の間も送り続けるなら，`OTEL_METRIC_EXPORT_INTERVAL`を300000（5分）にする．5分枠のずれは1枠以内に収まる |
+| Workerの1要求のCPU時間（Workers Logs）とD1の書き込み行数 | D1で(b)を選び，Codexの要求が上限を超えるなら，CodexのOTelを止め，Codexの合計は毎晩のcodexbarだけにする |
+| CodexのTUIの利用量に，shimの起動IDとprojectが付くか | 付かない分は，日別の合計に入り，カレンダーでは機体ごとの帯で描く（I17）．`--no-daemon`は入れない（E4） |
+| D1の1日の書き込み行数 | D1で(b)を選び，上限の50%を超えるなら，Claude Codeの送信の間隔を5分にする |
+| Claude Codeのlogsの要求が届いていないか | 届いていたら，settingsに`OTEL_LOGS_EXPORTER=none`を足す |
+| 復号したservice tokenを，userの対話のプロセスとlaunchdのjobが読めるか | 読めなければ，agenixの`owner`・`mode`を直す |
 
-**終わりの条件**
-- D1 に、Mac Studio の機体名で、Claude Code と Codex の OTel の行がある
-- 上の計測の結果を docs に記録した
+終わりの条件
 
-### フェーズ3 過去分の取り込みと毎晩の点検
+- D1に，Mac Studioの機体名で，Claude CodeとCodexのOTelの行がある．Codexの5分枠の行に起動IDとprojectが付いている
+- 上の計測の結果と，選んだ分岐をdocsに記録した
 
-**goal**：OTel を有効にした日（E）までの全期間の利用量が codexbar の記録から D1 に入り、E より後も、OTel が取りこぼした日は毎晩の点検で codexbar の値に置き換わる状態にする。
+### フェーズ3 過去分の取り込みと毎晩の取り込み
 
-- 取り込みスクリプト（bash・jq・curl）：`codexbar cost --format json` から、日・ツール・モデルごとのトークン総数と費用だけを取り出し、project の path を落として、`/v1/import/codexbar` に送る。E の日が終わった後に、E までの全期間を 1 回送る
-- 点検スクリプト：毎晩、前日の codexbar の値と D1 の OTel の値をツールごとに比べ、codexbar の値が OTel の値より 1% を超えて大きい日だけ、その日を取り込む（不変条件 I12）。各機体の launchd が実行する
-- 機体の間で会話の記録を写していないことを確かめる（写していれば二重に数える）
+**goal**：OTelを有効にする前の全期間の利用量がcodexbarの採取からD1に入り，その後も毎晩の取り込みで，直近14日のcodexbarの値がD1にそろっている状態にする．
 
-点検を置く理由は 2 つある。1 つ目は、起動済みの Claude Code・Codex が再起動するまで OTel を送らないことである（toard の記録）。長く開いたままのセッションがある間は OTel が少なく出るが、その日は点検で codexbar の値に置き換わる。2 つ目は、Worker の停止などで OTel が欠けた日を、人手を介さずに直すためである。
+作業
 
-**終わりの条件**
-- E より前の各日の API の値が、codexbar の値と一致する
-- 取り込みを 2 回流しても値が変わらない
-- 点検スクリプトを手で 1 回実行し、置き換えの判定と記録が期待どおりに動く
+- 取り込みスクリプト（`client/agent-usage-import`）：codexbarの採取から，日ごとの内訳とモデル別の合計・費用だけを取り出し（projectのpathは落とす），31日ずつ`/v1/import/codexbar`に送る．機体のタイムゾーンが+0900でなければ止まる
+- 毎晩の取り込み（`client/agent-usage-sync`）：`backfill/`の未取り込みの採取を古い順に取り込み，取り込めたものを`backfill/imported/`へ移す．続けて，`codexbar cost --days 14`をツールごとに取り込む
+- dotfilesのlaunchd（毎日4時と`RunAtLoad`）
+- Mac Studioの2026-12-03の採取（`backfill/`に保存済み）を，最初の実行で取り込む
+- 機体の間で会話の記録（`~/.claude/projects`・`~/.codex/sessions`）を同期していないことを確かめる．同期していれば，日別の合計を足すと二重に数える
+
+終わりの条件
+
+- `launchctl kickstart`でjobを手で1回実行し，成功のlogが出る
+- 設定反映日より前の各日のAPIの値が，採取の値と一致する
+- jobをもう1回実行しても値が変わらない
 
 ### フェーズ4 ダッシュボード（合計の表示）
 
-**goal**：ブラウザで今月・直近30日・直近90日を切り替え、日ごとの棒グラフと、機体・ツール・モデル別の合計（トークン数・費用）を見られる状態にする。
+**goal**：ブラウザで今月・直近30日・直近90日を切り替え，日ごとの棒グラフと，機体・ツール・モデル別の合計（トークン数・費用）を見られる状態にする．
 
-- architecture.md の「API とダッシュボード」の要件（推計の明記、費用と output の強調、取り込んだ日の印、最後の受信時刻、価格未登録の表示）
-- Codex の費用は、価格表（repo の JSON）から API が計算する
+作業
 
-**終わりの条件**
-- `wrangler dev` の画面で、3 つの期間と 3 つの分け方を agent がブラウザで操作し、表示の値が API の値と一致する
-- 本番の画面の確認は、ログインが要るので user が行う（完成の条件には入れない）
+- architecture.mdの「APIとダッシュボード」の要件（推計の明記，費用とoutputの強調，codexbarが選ばれた日の印と「内訳なし」，費用の算出元，最後の受信時刻，価格未登録の表示）
+- 価格表（repoのJSON）．各モデルの価格と，参照した公式の価格のページと日付を書く
+
+終わりの条件
+
+- `wrangler dev`の画面で，3つの期間と3つの分け方をagentがブラウザで操作し，表示の値がAPIの値と一致する
+- 本番の画面を，userのChrome（GitHubでログイン済み）でagentが開き，同じ確認をする．同意の画面などで止まった場合は，本番の確認をuserに渡し，完成の条件から外す
 
 ### フェーズ5 照合
 
-**goal**：OTel が codexbar と同じ値を出せることを、ツールごとに少なくとも丸 1 日で確かめ、差と原因を記録する。
+**goal**：OTelがcodexbarと同じ値を出せるかをツールごとに確かめ，差と原因を記録する．期限を区切り，合格しなくても記録して終える．
 
-点検スクリプトの記録を読み、次のように扱う。
+設定反映日の翌日から7日以内の，そのツールの利用がある日（最大3日）を対象にする．（日・機体・ツール）ごとに，OTelの4つの種別とcodexbarの日別の内訳を比べ，モデル別の合計も比べる．Codexは，価格表の計算値と`reported_cost_usd`（I15）も比べる．
 
-| 結果 | 対応 |
+| 結果 | 扱い |
 |---|---|
-| トークン数の差が ±1% 以内の日がある | OTel の経路は動いていると判断し、記録する |
-| OTel が少ない日が続く | 長く開いたままのセッションが残っていないかを確かめる。user が再起動してもよいが、待てば自然に解消する |
-| OTel が codexbar より 1% を超えて多い | 置き換えずに記録し、原因を調べる（codexbar 側の記録の不完全さの報告がある。prior-art.md） |
-| 原因を直せず、OTel が少ない状態が続く | 点検が毎晩 codexbar の値に置き換えるので、合計は正しく保たれる。OTel はカレンダーにだけ効く状態として記録する |
+| 4つの種別の差が±1%以内 | OTelの経路は動いていると判断し，記録する |
+| OTelが少ない | 起動済みで再起動していないセッションが残っていないかを確かめる．合計はI6でcodexbarの値に補われる |
+| OTelがcodexbarより1%を超えて多い | 原因を調べて記録する（codexbar側の記録の不完全さの報告がある．prior-art.md） |
+| 価格表の計算値と`reported_cost_usd`が10%を超えて違う | 価格表を公式のページで確かめ直す |
+| 7日の間に利用の無いツール | 「未照合」と記録する |
 
-**終わりの条件**：ツールごとに、差が ±1% 以内の日が 1 日以上あり、照合の結果を docs に記録した。
+終わりの条件：対象の日をすべて比べ，ツールごとに「合格」「未合格（差・原因の仮説・合計への影響）」「未照合」のどれかをdocsに記録した．未合格でも，I6で合計はcodexbarの値に補われるので，完成を妨げない．
 
 ### フェーズ6 カレンダー
 
-**goal**：週の表示で、機体ごとにセッションの活動を 5分枠の帯で、project ごとに色を分けて見られる状態にする。
+**goal**：週の表示で，機体ごとにセッションの活動を5分枠の帯で，projectごとに色を分けて見られる状態にする．
 
-- Claude は `session.id` ごと、Codex は起動ID ごとに帯を描く
-- 15 分以上活動の無い所で帯を分ける（cc-calendar の既定に合わせる）
+- Claudeは`session.id`ごと，Codexは起動IDごとに帯を描く．セッション不明のCodexの分は，機体ごとの1本の帯にする
+- 15分以上活動の無い所で帯を分ける（cc-calendarの既定に合わせる）
 
-**終わりの条件**：`wrangler dev` の画面で、活動のある週を開き、帯が `activity` の行と一致することを agent がブラウザで確かめた。
+終わりの条件：`wrangler dev`の画面で，活動のある週を開き，帯が`activity`の行と一致することをagentがブラウザで確かめた．本番の画面はフェーズ4と同じ扱いにする．
 
-### フェーズ7 MacBook Air に広げる
+### フェーズ7 MacBook Airに広げる
 
-**goal**：MacBook Air の Claude Code・Codex の利用量も届き、過去分も取り込まれた状態にする。
+**goal**：MacBook AirのClaude Code・Codexの利用量も届き，過去分も取り込まれた状態にする．
 
-- user：MacBook Air を起動し、dotfiles を pull して `darwin-switch` を実行する
-- agent：MacBook Air の行が届くことを確かめ、U2 で保存した記録と、その時点の codexbar の記録から過去分を取り込む（MacBook Air への SSH の経路があれば agent が実行し、無ければ user にコマンドを渡す）
+- user：MacBook Airを起動し，dotfilesとdotfiles-privateをpullして`darwin-switch`を実行する（コマンドはagentが渡す）
+- 自動：launchdのjobが登録時に動き，U2で保存した採取と直近14日を取り込む
+- agent：MacBook Airの機体名のOTelの行とcodexbarの行が届いたことを確かめる．MacBook AirへのSSHの経路があれば，agentがlogも読む
 
-**終わりの条件**：ダッシュボードに、2 台の機体が出ている。
+U2の採取が無い場合は，フェーズ7の時点の採取だけになり，Claudeは30日より前の分が欠ける．
+
+終わりの条件：ダッシュボードに2台の機体が出て，MacBook AirのClaude CodeとCodexのOTelの行がある．
+
+## 未確定の点と，決めてある扱い
+
+| 点 | 確かめる時期 | 決めてある扱い |
+|---|---|---|
+| Claude Codeの対話のセッションの，無操作の間の送信 | フェーズ2 | フェーズ2の表の分岐 |
+| Codexの要求のCPU時間 | フェーズ1・2 | D1の判断と，フェーズ2の表の分岐 |
+| CodexのTUIがdaemonを経由する条件 | フェーズ2．その後はCodexを更新したときに，起動IDの無い利用量の割合で | I17．割合が大きくなったらE4として扱う |
+| service tokenのJWTに`common_name`があるか | フェーズ1 | 無ければ，JWTの中でservice tokenを識別するclaimに替える．pathごとのaudの照合は変えない |
+| Honoの`jwk` middlewareでaud・issuerを照合できるか | フェーズ1 | できなければpayloadを照合する |
+| OTelとcodexbarの差の大きさ | フェーズ5 | フェーズ5の表 |
+| MacBook AirへのSSHの経路 | フェーズ7 | 無くても，launchdが自動で取り込むので，userの`darwin-switch`だけで済む |
 
 ## 完成の後に足すもの
 
 | # | 内容 | 未確定の点 |
 |---|---|---|
-| E1 | 秘書の VM の OpenClaw（Codex のモデル・ローカルのモデル） | OpenClaw の exporter は protobuf だけなので、Worker に protobuf の受信を足すか、`sessions.usage` を定期に読むスクリプトにするか。omlx の呼び出しが利用量を記録しているか。VM の codexbar の Codex の集計と二重にならないか。VM のタイムゾーン |
-| E2 | Claude Code の event（`api_request`）で、カレンダーを要求単位に細かくする | 送信量と、本文を送らない設定の管理 |
-| E3 | 送信量が増えたときの OTel Collector | 常駐のプロセスを増やすか |
+| E1 | 秘書のVMのOpenClaw（Codexのモデル・ローカルのモデル） | OpenClawのexporterはprotobufだけなので，Workerにprotobufの受信を足すか，`sessions.usage`を定期に読むスクリプトにするか．omlxの呼び出しが利用量を記録しているか．VMのcodexbarのCodexの集計と二重にならないか．VMのタイムゾーン |
+| E2 | Claude Codeのevent（`api_request`）で，カレンダーを要求単位に細かくする | 送信量と，本文を送らない設定の管理 |
+| E3 | 送信量が増えたときのOTel Collector | 常駐のプロセスを増やすか |
+| E4 | Codexのカレンダーをスレッド単位にする | CodexのOTelのlogのeventにあるスレッドのIDを使うか，daemonを経由する分が増えたらshimに`--no-daemon`を入れるか．どちらもuserの判断が必要 |

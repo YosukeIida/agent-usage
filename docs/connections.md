@@ -1,19 +1,23 @@
 # 接続部分と必要な権限
 
-作って動かすまでに通る接続部分と、それぞれに必要な権限・確認の方法をまとめる。この repo は public なので、実際の account の中身（既存の資源・ID・token の名前）は書かない。確認の結果は、所有者の private な記録に置く。
+作って動かすまでに通る接続部分と，それぞれに必要な権限・確認の方法をまとめる．このrepoはpublicなので，実際のaccountの中身（既存の資源・ID・tokenの名前）は書かない．確認の結果は，所有者のprivateな記録に置く．
 
 | # | 接続部分 | 必要な権限・前提 | 確認の方法 | 誰が持つ |
 |---|---|---|---|---|
-| C1 | GitHub の repo の作成と push | `gh` の token の `repo` scope | `gh auth status` | agent |
-| C2 | Worker の deploy・D1 の作成と migration・custom domain | wrangler の OAuth の `workers_scripts:write`・`d1:write`・`workers_routes:write`・`zone:read`・`ssl_certs:write`・`account:read` | devshell の中で `wrangler whoami` | 最初の `wrangler login` の同意は user、以後は agent |
-| C3 | Access の app・policy・service token の作成 | Cloudflare API の `Access: Apps and Policies Write`・`Access: Service Tokens Write`（Cloudflare の公式 MCP の OAuth で可） | API の spec の検索と、読み取りの要求 | agent |
-| C4 | Access のログイン | Zero Trust の組織と、IdP（GitHub か OTP）が設定済み | `GET /accounts/{id}/access/identity_providers` | 既存 |
-| C5 | custom domain の zone | 使う domain の zone が Cloudflare で active | `GET /zones?name=<domain>` | 既存 |
-| C6 | Workers の plan | Free は CPU 10ms／要求、D1 の書き込み 10 万行／日。Codex の 1 回 約1MB の要求を受けるには Paid が必要になりうる | Cloudflare の limits の文書と、deploy 後の CPU 時間の観測 | 契約の変更は user（API では有料の plan を作れない） |
-| C7 | service token を各機体に配る | agenix の recipients に全機体の鍵がある。暗号化は既存の機体で行う | dotfiles の `secrets/secrets.nix` | agent |
-| C8 | 各機体への反映 | `darwin-switch`（`sudo darwin-rebuild`）。agent が実行するには NOPASSWD が必要 | `sudo -n -l` | Mac Studio は agent、MacBook Air は user（SSH の経路が未確認） |
-| C9 | Claude Code の送信の設定 | dotfiles の `claude/settings.json` を書き換えて push できる | ― | agent |
-| C10 | Codex の送信の設定 | dotfiles の `codex/config.toml`（全 `CODEX_HOME` が共有する） | ― | agent |
-| C11 | project と起動ID の付与 | dotfiles の agent-switch の shim | ― | agent |
-| C12 | 実装を担う Codex | `cx personal` の account で、hc の端末として起動する | 起動後の画面の表示 | agent |
-| C13 | 実装を担う Claude Code のログイン | Claude Code のサインインの期限 | `claude -p` の警告 | 再ログインは user |
+| C1 | GitHubのrepoの作成とpush | `gh`のtokenの`repo` scope | `gh auth status` | agent |
+| C2 | Workerのdeploy・D1の作成とmigration・custom domain | wranglerのOAuthの`workers_scripts:write`・`d1:write`・`workers_routes:write`・`zone:read`・`ssl_certs:write`・`account:read` | devshellの中で`wrangler whoami` | 最初の`wrangler login`の同意はuser，以後はagent |
+| C3 | Accessのapp・policy・service tokenの作成 | Cloudflare APIの`Access: Apps and Policies Write`・`Access: Service Tokens Write`（Cloudflareの公式MCPのOAuthで可） | APIのspecの検索と，読み取りの要求．書き込みの権限は，資源を作りうる要求を送って確かめない（空のbodyのPOSTでもservice tokenが作られた） | agent |
+| C4 | Accessのログイン | Zero Trustの組織と，IdP（GitHubかOTP）が設定済み | `GET /accounts/{id}/access/identity_providers` | 既存 |
+| C5 | custom domainのzone | 使うdomainのzoneがCloudflareでactive | `GET /zones?name=<domain>` | 既存 |
+| C6 | Workersのplan | FreeはCPU 10ms／要求，D1の書き込み10万行／日，1回の起動のquery 50個．Codexの1回1.0〜1.6MBの要求を受けるにはPaidが必要になりうる | Cloudflareのlimitsの文書と，deploy後のCPU時間の計測（C14） | 契約の変更はuser（APIでは有料のplanを作れない） |
+| C7 | service tokenを各機体に配る | agenixのrecipientsに全機体の鍵がある．暗号化は既存の機体で行う | dotfilesの`secrets/secrets.nix` | agent |
+| C8 | 各機体への反映 | `darwin-switch`（`sudo darwin-rebuild`）．agentが実行するにはNOPASSWDが必要 | `sudo -n -l` | Mac Studioはagent，MacBook Airはuser（SSHの経路が未確認） |
+| C9 | Claude Codeの送信の設定 | dotfilesの`claude/settings.json`を書き換えてpushできる | ― | agent |
+| C10 | Codexの送信の設定 | dotfilesの`codex/config.toml`（全`CODEX_HOME`が共有する） | ― | agent |
+| C11 | projectと起動IDの付与 | dotfilesのagent-switchのshim | ― | agent |
+| C12 | 実装を担うCodex | `cx personal`のaccountで，hcの端末として起動する | 起動後の画面の表示 | agent |
+| C13 | 実装を担うClaude Codeのログイン | Claude Codeのサインインの期限 | `claude -p`の警告 | 再ログインはuser |
+| C14 | WorkerのCPU時間とD1の書き込み行数の計測 | Workers Logsを有効にしたWorkerと，wranglerのOAuth（`wrangler tail`）．D1の`meta.rows_written` | 合成の要求を送り，logを読む | agent |
+| C15 | 復号したservice tokenの読み取り | agenixの復号先のファイルを，userの対話のプロセスとlaunchdのjobが読める（`owner`・`mode`） | `darwin-switch`の後に，headerを出すスクリプトを両方の経路で実行する | agent（Mac Studio），user（MacBook Air） |
+| C16 | 本番のダッシュボードの確認 | userのChromeがAccessのGitHubのログインを済ませている．同意の画面・パスワード・2段階認証はuserが行う | agentがChromeで開く | agent，止まればuser |
+| C17 | 毎晩の取り込み | 各機体にCodexBarのCLI（`codexbar`）があり，タイムゾーンが+0900 | `codexbar --version`，`date +%z` | agent（Mac Studio），user（MacBook Air） |

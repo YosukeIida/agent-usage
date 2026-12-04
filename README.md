@@ -1,6 +1,6 @@
 # agent-usage
 
-複数の機体で動く coding agent（Claude Code・Codex）の利用量（トークン数と費用）を、OpenTelemetry で Cloudflare の Worker と D1 に集め、1 つのダッシュボードで見るためのツール。
+複数の機体で動くcoding agent（Claude Code・Codex）の利用量（トークン数と費用）を，OpenTelemetryでCloudflareのWorkerとD1に集め，1つのダッシュボードで見るためのツール．
 
 状態：計画中（実装は未着手）
 
