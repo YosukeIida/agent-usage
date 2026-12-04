@@ -97,7 +97,7 @@ Claudeでは，codexbarの日別の内訳はOTelを正規化した4つの種別�
 | Codex | dotfilesの`codex/config.toml`の`[otel]` | `metrics_exporter`にOTLP/HTTP JSONのURL（`https://usage.<domain>/v1/metrics`）．`exporter`（log）と`trace_exporter`はnone |
 | Codexの認証 | 同じ`[otel]`の`headers_helper` | headerを出すスクリプトの絶対path．Codexは`CODEX_HOME`で実行し，既定で29分ごとに実行し直す |
 | headerを出すスクリプト | このrepoの`client/` | agenixが復号したservice token（`CF-Access-Client-Id`・`CF-Access-Client-Secret`）と，機体名（`scutil --get LocalHostName`）の`X-Agent-Usage-Machine`をJSONで出す |
-| projectと起動ID | agent-switchのclaude・codexのshim | `agent_usage.project`（起動したディレクトリのgitのtopの名前）と`agent_usage.launch_id`（UUID）を`OTEL_RESOURCE_ATTRIBUTES`に足す |
+| projectと起動ID | agent-switchのclaude・codexのshim | `agent_usage.project`（起動したディレクトリのrepoの名前．worktreeでも本体のrepoの名前になるよう，gitの共通ディレクトリから取る）と`agent_usage.launch_id`（UUID）を`OTEL_RESOURCE_ATTRIBUTES`に足す |
 | 毎晩の取り込み | dotfilesのlaunchd（各機体） | `client/agent-usage-sync`が，`backfill/`の未取り込みの採取と，`codexbar cost`の直近の採取を，ツールごとに`/v1/import/codexbar`へ送る（手順は下）．毎日1回と，launchdへの登録時（`RunAtLoad`）に動く．寝ていて時刻を逃した日は，起きた後に動く |
 
 機体名をheaderで送るのは，shimを通らない起動（Desktop Appなど）でも機体を識別するためである．機体ごとに別のservice tokenを発行し，Workerがtokenから機体を引く方式も考えたが，機体ごとのsecretと，tokenと機体名の対応表が増える．持ち主1人の機体だけを扱うので，1つのtokenとheaderにした．
@@ -217,7 +217,7 @@ CREATE TABLE seen_requests (
 | I4 | トークン数は`input`・`cache_read`・`cache_write`・`output`の4つに分け，4つは重ならない | Claudeはそのまま保存する．Codexは同じ系列で`input` − `cached_input` − `cache_write_input`を`input`，`cached_input`を`cache_read`，`cache_write_input`を`cache_write`とする．引いた値が負なら400で断る．`reasoning`は`output`の内数として保存し，合計に足さない |
 | I5 | 日と5分枠は，datapointの`timeUnixNano`（区間の終わり）をAsia/Tokyoに直して決める | 区間の利用量はすべて終わりの時刻に入れる（集計の規約）．時刻の文字列は整数として読む |
 | I6 | 出所の選択：（日・機体・ツール）ごとに，codexbarの行があり，かつOTelの行が無いか，codexbarの合計がOTelの合計より1%を超えて大きいときだけ，codexbarの行を使う．それ以外はOTelの行を使う | 読むSQL．合計は4つの種別の和で比べる．OTelが遅れて届けば，次に読むときに選び直される |
-| I7 | 個人の情報を保存しない | メールアドレス・accountのID・organizationのID・hostのIDは読まない．projectはgitのtopの名前だけで，pathは受け取らない |
+| I7 | 個人の情報を保存しない | メールアドレス・accountのID・organizationのID・hostのIDは読まない．projectはrepoの名前だけで，pathは受け取らない |
 | I8 | 対象外のmetricは足さない | 対象のmetricの名前の一覧に無いものは無視する |
 | I9 | 機体名の無い要求は断る | header `X-Agent-Usage-Machine`が無ければ400 |
 | I10 | codexbarの取り込みは，（日・機体・ツール）ごとの置き換えで，何度流しても同じ結果になる．古い採取で新しい採取を上書きしない | 採取の時刻の比較・削除・挿入・時刻の更新を，すべて1つのbatch（transaction）の中のSQLの条件で行う．`codexbar_captures`に送られた採取より新しい時刻がある鍵では，削除・挿入・更新の各文が何もしない．比較を先に読んでからbatchを組まないので，2つの採取が同時に届いても，D1が書き込みを順に処理する中で古い方は効かない．時刻が同じなら後に届いた方で置き換える（同じ機体・ツールで同じ秒に2回採取することは無い前提）．飛ばした日を応答で返す |

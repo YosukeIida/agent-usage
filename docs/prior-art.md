@@ -74,7 +74,7 @@
 | Codexのinputからcachedを引く（CodexBar #1796） | I4 |
 | API換算であり請求額ではないと示す（CodexBar #549） | ダッシュボードに明記する |
 | 送信の止まった機体を示す（aitrack，ccunified） | `last_seen`の表と警告 |
-| projectのpathを送らない（splitrail，ccunified） | 取り込みスクリプトがpathを落とす．OTelではgitのtopの名前だけを送る |
+| projectのpathを送らない（splitrail，ccunified） | 取り込みスクリプトがpathを落とす．OTelではrepoの名前だけを送る |
 | 合計のトークン数より費用とoutputを見せる（CodexBar #602） | ダッシュボードの要件 |
 | 再送を二重にしない（splitrail） | I1（機体名と要求のbodyのhash）．datapointの属性をkeyにする方式は，同じ属性の複数のプロセスの値を1つに潰すので採らない（claude-code #56317） |
 | deltaだけを受け，cumulativeを和として扱わない（claude-code #81991，Grafana） | I2 |
