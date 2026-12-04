@@ -257,7 +257,7 @@ CREATE TABLE seen_requests (
 
 ### 回帰の確認
 
-テストはvitestと`@cloudflare/vitest-plugin`（`cloudflare.config.ts`を読み，MiniflareのD1を使う）で，合成のOTLP JSONを使う．
+テストはvitestと`@cloudflare/vitest-plugin`（`cloudflare.config.ts`を読み，MiniflareのD1を使う）で行う．D1には本番と同じ`migrations/`のSQLを`applyD1Migrations`で当て，合成のOTLP JSONを送る．
 
 - Claudeの要求1件から，日別の行と5分枠の行が期待どおりにできる
 - Codexの要求（`cache_write_input`が0でないもの）から，`total`が捨てられ，`input`が`cached_input`と`cache_write_input`を引いた値になる
@@ -271,7 +271,7 @@ CREATE TABLE seen_requests (
 - 日本時間の0時をまたぐdatapointが，終わりの時刻の日に入る．1日以上先のdatapointは足されない
 - 値が0のdatapointは`activity`の行を作らず，`last_seen`は更新される
 - 起動IDの無いCodexの要求は，`session_key`と`project`が`''`になる
-- 出所の選択：OTelだけ→OTel，codexbarだけ→codexbar，codexbarがOTelより1%を超えて大きい→codexbar，その後にOTelが遅れて届いてcodexbarを超えた→OTel
+- 出所の選択：OTelだけ→OTel，codexbarだけ→codexbar，codexbarがOTelより1%を超えて大きい→codexbar，codexbarがOTelのちょうど1%大きい（OTel 100・codexbar 101）→OTel，その後にOTelが遅れて届いてcodexbarを超えた→OTel
 - codexbarの取り込みを2回流しても値が変わらない．モデルが1つ減った採取を流すと，そのモデルの行が消える
 - 新しい採取を入れた後に古い採取を送ると，その日は飛ばされ，応答に飛ばした日が入る．新旧の採取を同時に送っても，新しい採取の値が残る
 - 文の数が40を超える取り込みの要求が413で断られ，何も書かれない．Freeの上限の近く（7日・文の数40）の要求は通る

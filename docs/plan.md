@@ -39,6 +39,8 @@ Codexの1回の送信は1.0〜1.6MBである．大半は内部の診断のmetric
 - 合否は，CPU時間の値ではなく，実際に打ち切られたか（Workers Logsの`outcome`が`exceededCpu`）で決める
 - フェーズ1で，1.6MB相当の合成のCodexの要求（bodyを1件ずつ変えたもの）を本番に20回送り，打ち切りが0回なら合格とする．フェーズ2でも，実際のCodexの要求の打ち切りを見続ける
 - どちらかで打ち切りが起きたら，止まらずにCodexのOTelを止め，Codexの合計は毎晩のcodexbarの取り込みだけにする．Codexのカレンダーは出ず，完成の定義からCodexの新しいOTelを外す．そのことを報告し，Paidの契約で戻すかは後でuserが決める
+- 打ち切りの分岐に入ったときの終わりの条件：フェーズ1は20件の結果（HTTPの状態・加算の有無・`outcome`）を記録すれば合格とする．フェーズ2・7はClaude CodeのOTelの行だけを必須とする．フェーズ5のCodexは，止めた日の後を「未照合（OTel停止）」とする．フェーズ6はClaudeの帯で確かめる
+- 止める前に届いたCodexのOTelの行は消さない．止めた後の日はOTelの行が無く，止めた日はOTelの値がcodexbarより小さいので，どちらもI6でcodexbarが選ばれる．最後の受信時刻の警告は，止めたツールでは出さないようにWorkerの変数で指定する
 
 ### D2 deployの設定：publicのrepoに入れる
 
@@ -54,6 +56,9 @@ AccessのGitHubのログインで，userのGitHubのアカウントのメール�
 2. agentがuserのChromeで閲覧のappを開き，GitHubでログインする
 3. 入れればそのまま使う．断られたら，Accessの拒否の画面に出るメールアドレス（GitHubがAccessに渡したもの）を許可する新しいpolicyを作り，閲覧のappに付け替える
 4. 決めたメールアドレスを，Workerのsecret（`cf workers secrets update`）にも入れる
+5. 閲覧のログインの後に，`/api/summary`が200を返すことを確かめる
+
+拒否の画面のアドレスは，userのChromeで，userのGitHubのアカウントがAccessに渡したものである．
 
 ## goの範囲
 
@@ -81,7 +86,7 @@ goの後，agentは次の操作を聞かずに行う．
 
 | # | 作業 | 理由 |
 |---|---|---|
-| U1 | `cf auth login`の同意を押す（agentがscopeを絞って起動し，ブラウザに出る許可の画面でuserが押す） | この機体のcfは未ログインである |
+| U1 | `cf auth login`の同意を押す（agentが版を固定したcf（`npm exec --package=cf@1.0.0-rc.7`）をscopeを絞って起動し，ブラウザに出る許可の画面でuserが押す．agentはログインの後に`cf auth whoami`でaccountとscopeを確かめる） | この機体のcfは未ログインである |
 | U2 | MacBook Airで，今日のうちに過去分を保存する（下のコマンド） | Claude Codeは30日より古い会話の記録を消すので，取り込める範囲が日々減る |
 | U3 | Mac StudioのClaude Codeに再ログインする（`claude auth login`，2026-12-05〜08の前） | サインインの期限が近く，実装を担うClaude Codeが止まる |
 | U5 | Chromeで，GitHubでログインする既存のAccessのappを一度開き，ログインした状態にしておく（済んでいれば不要） | フェーズ4・6の本番の確認を，agentが同意の画面で止まらずに行うため |
@@ -107,8 +112,8 @@ ls -la "$d"
 作業
 
 - repoの土台：nixのdevshell（node 22），devDependenciesのcf・Vite・`@cloudflare/vite-plugin`・TypeScript・Hono・vitest・`@cloudflare/vitest-plugin`．cfとvite-pluginはrcなので版を固定する
-- 最初に，空のWorkerを`cf build`・`cf deploy`で本番のcustom domainに出し，Cron Triggerが登録されることまで確かめる（rcの道具が通しで動くことの確認）
-- D1のschemaのmigration（architecture.mdのschema）
+- 最初に，fetchとscheduledだけを持つ最小のWorkerを`cf build`・`cf deploy`で本番のcustom domainに出し，Cron Triggerが登録されることまで確かめる（rcの道具が通しで動くことの確認）．実データを扱う版は，D1のmigration・Accessの2つのapp・secretの値がそろってからdeployする
+- D1のschemaのmigration（architecture.mdのschema）．本番は`cf d1 migrations apply <ID> --dir migrations`で当て，テストは同じSQLを`applyD1Migrations`で当てる
 - `/v1/metrics`・`/v1/import/codexbar`・`/api/summary`・`/api/activity`と，不変条件I1〜I18のすべて
 - JWTの検証（pathごとのaud・issuer・主体）
 - `cloudflare.config.ts`：custom domain（`domains`），`workersDev: false`，`previewUrls: false`，Cron Trigger（`triggers.scheduled`），Workers Logs（`observability`，標本は100%）
@@ -125,7 +130,7 @@ ls -la "$d"
 - 本番で，service tokenの無い要求がWorkerに届かない（Accessのログインに転送される）
 - 本番で，service tokenで`/api/summary`を呼ぶと403になる
 - `*.workers.dev`とpreview URLでWorkerに届かない
-- 1.6MB相当の合成のCodexの要求を，bodyを1件ずつ変えて20回送り，20回とも新しく足されたことと，CPU時間（Workers Logs）・D1の書き込み行数を記録した．同じbodyの再送の試験は，これと分けて行う
+- 1.6MB相当の合成のCodexの要求を，bodyを1件ずつ変えて20回送り，20回とも新しく足されたことと，CPU時間（Workers Logs）・D1の書き込み行数を記録した．各要求は，応答の`cf-ray`でWorkers Logsのinvocationのeventと1件ずつ対応づけ，HTTPの状態・加算の有無・`outcome`を記録する．eventが見つからない要求は未計測とし，打ち切り0件の判定に数えない（その分を送り直す）．同じbodyの再送の試験は，これと分けて行う
 - agentがuserのChromeで本番の閲覧のappを開き，ログインを通れることを確かめた．同意の画面・パスワード・2段階認証が出たら，その場でuserにログインの操作を頼む（判断ではなく操作）．ここで通しておくと，フェーズ4・6の本番の確認で止まらない
 
 ### フェーズ2 Mac Studioから送り始める
@@ -186,14 +191,15 @@ ls -la "$d"
 
 終わりの条件
 
-- `cf dev`の画面で，3つの期間と3つの分け方をagentがブラウザで操作し，表示の値がAPIの値と一致する
-- 本番の画面を，userのChrome（GitHubでログイン済み）でagentが開き，同じ確認をする．同じChromeから`/v1/metrics`へのPOSTがAccessで止まる（閲覧のログインでは書き込めない）ことも確かめる．同意の画面などで止まった場合は，本番の確認をuserに頼む（完成の定義の3つ目）
+- 本番の画面を，userのChrome（GitHubでログイン済み）でagentが開き，3つの期間と3つの分け方を操作して，表示の値がAPIの値と一致することを確かめる．画面の確認を本番で行うのは，手元の`cf dev`ではAccessのJWTを通せず，検証を外す仕組みをコードに入れないためである．同じChromeから`/v1/metrics`へのPOSTがAccessで止まる（閲覧のログインでは書き込めない）ことも確かめる．同意の画面などで止まった場合は，本番の確認をuserに頼む（完成の定義の3つ目）
 
 ### フェーズ5 照合
 
 **goal**：OTelがcodexbarと同じ値を出せるかをツールごとに確かめ，差と原因を記録する．期限を区切り，合格しなくても記録して終える．
 
 フェーズ3の毎晩の取り込みが動いていることを前提にする．対象は，設定反映日の翌日から7日間のうち，そのツールの利用がある日（最大3日）である．ある日を比べられるのは，その日が終わり，翌朝の毎晩の取り込みが成功した後なので，最初の確認は設定反映日の翌々日の10時ごろになる．予約した確認は，そのたびに比べられる日を比べ，3日分がそろうか，7日間の最後の日の翌朝の取り込みが終わるまで（最長で設定反映日の8日後）毎日くり返す．（日・機体・ツール）ごとに，OTelの4つの種別とcodexbarの日別の内訳を比べ，モデル別の合計も比べる．Codexは，価格表の計算値と`reported_cost_usd`（I15）も比べる．
+
+差は（OTel − codexbar）÷ codexbarで求め，codexbarが0の日は「OTelのみ」と記録する．`reported_cost_usd`が届いていない日は，費用の比較を未照合とする．
 
 | 結果 | 扱い |
 |---|---|
@@ -213,7 +219,7 @@ ls -la "$d"
 - Claudeは`session.id`ごと，Codexは起動IDごとに帯を描く．セッション不明のCodexの分は，機体ごとの1本の帯にする
 - 15分以上活動の無い所で帯を分ける（cc-calendarの既定に合わせる）
 
-終わりの条件：`cf dev`の画面で，活動のある週を開き，帯が`activity`の行と一致することをagentがブラウザで確かめた．本番の画面はフェーズ4と同じ扱いにする．
+終わりの条件：本番の画面で，活動のある週を開き，帯が`activity`の行と一致することをagentがuserのChromeで確かめた．同意の画面などで止まったときは，フェーズ4と同じ扱いにする．
 
 ### フェーズ7 MacBook Airに広げる
 
@@ -238,7 +244,7 @@ U2の採取が無い場合は，フェーズ7の時点の採取だけになり�
 | service tokenのJWTに`common_name`があるか | フェーズ1 | 無ければ，JWTの中でservice tokenを識別するclaimに替える．pathごとのaudの照合は変えない |
 | Honoの`jwk` middlewareでaud・issuerを照合できるか | フェーズ1 | できなければpayloadを照合する |
 | OTelとcodexbarの差の大きさ | フェーズ5 | フェーズ5の表 |
-| cf（1.0.0-rc.7）と`@cloudflare/vite-plugin`（2.0のrc）で，build・deploy・custom domain・Cron Triggerが通るか | フェーズ1の最初 | rcの不具合で進めなくなったら，wranglerに切り替えて進め，そのことを報告する |
+| cf（1.0.0-rc.7）と`@cloudflare/vite-plugin`（2.0のrc）で，build・deploy・custom domain・Cron Triggerが通るか | フェーズ1の最初 | rcの不具合で進めなくなったら，wranglerに切り替える．`wrangler.jsonc`に同じWorkerの名前・D1のID・custom domain・Cron Triggerを書き，buildはwranglerのbundlerにする．wranglerのログインにはuserの同意が必要なので，U1と同じ操作を頼み，切り替えたことを報告する |
 | cfのログインのscopeを`--scopes`で絞れるか | U1 | 絞って断られたら既定で要求し，許可の画面で不要なscopeを外す |
 | MacBook AirへのSSHの経路 | フェーズ7 | 無くても，launchdが自動で取り込むので，userの`darwin-switch`だけで済む |
 

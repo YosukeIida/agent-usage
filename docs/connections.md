@@ -1,11 +1,11 @@
 # 接続部分と必要な権限
 
-作って動かすまでに通る接続部分と，それぞれに必要な権限・確認の方法をまとめる．このrepoはpublicなので，実際のaccountの中身（既存の資源・ID・tokenの名前）は書かない．確認の結果は，所有者のprivateな記録に置く．
+作って動かすまでに通る接続部分と，それぞれに必要な権限・確認の方法をまとめる．このrepoはpublicなので，実際のaccountの中身（既存の資源・ID・tokenの名前）は書かない．確認の結果は，所有者のprivateな記録に置く．ただし，D1のID・custom domain・Accessのteam domain・audは，plan.mdのD2の決定で公開する設定値として，repoの設定ファイルに書く．
 
 | # | 接続部分 | 必要な権限・前提 | 確認の方法 | 誰が持つ |
 |---|---|---|---|---|
 | C1 | GitHubのrepoの作成とpush | `gh`のtokenの`repo` scope | `gh auth status` | agent |
-| C2 | Workerのdeploy・D1の作成とmigration・custom domain・secret | cf CLIのOAuthの`account:read`・`user:read`・`workers:write`・`workers_scripts:write`・`d1:write`・`workers_routes:write`・`zone:read`・`ssl_certs:write`・`workers_observability:read`．cfは既定で全製品のscopeを求めるので，`cf auth login --scopes`でこの一覧に絞る | devshellの中で`cf auth whoami` | 最初の`cf auth login`の同意はuser，以後はagent |
+| C2 | Workerのdeploy・D1の作成とmigration・custom domain・secret | cf CLIのOAuthの`account:read`・`user:read`・`workers:write`・`workers_scripts:write`・`d1:write`・`workers_routes:write`・`zone:read`・`ssl_certs:write`・`workers_observability:read`・`workers_observability:write`・`workers_tail:read`．cfは既定で全製品のscopeを求めるので，`cf auth login --scopes`でこの一覧に絞る | devshellの中で`cf auth whoami` | 最初の`cf auth login`の同意はuser，以後はagent |
 | C3 | Accessのapp・policy・service tokenの作成 | Cloudflare APIの`Access: Apps and Policies Write`・`Access: Service Tokens Write`（Cloudflareの公式MCPのOAuthで可） | APIのspecの検索と，読み取りの要求．書き込みの権限は，資源を作りうる要求を送って確かめない（空のbodyのPOSTでもservice tokenが作られた）．service tokenの作成と削除が通ること，appの作成が認可を通って入力の検証で断られることは確かめ済み | agent |
 | C4 | Accessのログイン | Zero Trustの組織と，IdP（GitHubかOTP）が設定済み | `GET /accounts/{id}/access/identity_providers` | 既存 |
 | C5 | custom domainのzone | 使うdomainのzoneがCloudflareでactive | `GET /zones?name=<domain>` | 既存 |
