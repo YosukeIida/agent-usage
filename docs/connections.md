@@ -6,7 +6,7 @@
 |---|---|---|---|---|
 | C1 | GitHubのrepoの作成とpush | `gh`のtokenの`repo` scope | `gh auth status` | agent |
 | C2 | Workerのdeploy・D1の作成とmigration・custom domain | wranglerのOAuthの`workers_scripts:write`・`d1:write`・`workers_routes:write`・`zone:read`・`ssl_certs:write`・`account:read` | devshellの中で`wrangler whoami` | 最初の`wrangler login`の同意はuser，以後はagent |
-| C3 | Accessのapp・policy・service tokenの作成 | Cloudflare APIの`Access: Apps and Policies Write`・`Access: Service Tokens Write`（Cloudflareの公式MCPのOAuthで可） | APIのspecの検索と，読み取りの要求．書き込みの権限は，資源を作りうる要求を送って確かめない（空のbodyのPOSTでもservice tokenが作られた） | agent |
+| C3 | Accessのapp・policy・service tokenの作成 | Cloudflare APIの`Access: Apps and Policies Write`・`Access: Service Tokens Write`（Cloudflareの公式MCPのOAuthで可） | APIのspecの検索と，読み取りの要求．書き込みの権限は，資源を作りうる要求を送って確かめない（空のbodyのPOSTでもservice tokenが作られた）．service tokenの作成と削除が通ること，appの作成が認可を通って入力の検証で断られることは確かめ済み | agent |
 | C4 | Accessのログイン | Zero Trustの組織と，IdP（GitHubかOTP）が設定済み | `GET /accounts/{id}/access/identity_providers` | 既存 |
 | C5 | custom domainのzone | 使うdomainのzoneがCloudflareでactive | `GET /zones?name=<domain>` | 既存 |
 | C6 | Workersのplan | FreeはCPU 10ms／要求，D1の書き込み10万行／日，1回の起動のquery 50個．Codexの1回1.0〜1.6MBの要求を受けるにはPaidが必要になりうる | Cloudflareのlimitsの文書と，deploy後のCPU時間の計測（C14） | 契約の変更はuser（APIでは有料のplanを作れない） |

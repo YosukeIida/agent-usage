@@ -19,19 +19,19 @@
 
 ## 方式
 
-Claude CodeとCodexがOpenTelemetry（OTLP/HTTP JSON）で送るdeltaのmetricを，Workerが受け取り，日別の合計と5分枠の行に足し込む．各機体のlaunchdは，毎晩，CodexBarの直近14日の採取をWorkerに送る．OTelを有効にする前の分は，同じ受け口に全期間の採取を一度送る．OTelとcodexbarの両方がある日は，読むときにどちらを使うかを決める．
+Claude CodeとCodexがOpenTelemetry（OTLP/HTTP JSON）で送るdeltaのmetricを，Workerが受け取り，日別の合計と5分枠の行に足し込む．各機体のlaunchdは，毎晩，CodexBarの直近14〜28日の採取をWorkerに送る．OTelを有効にする前の分は，同じ受け口に全期間の採取を一度送る．OTelとcodexbarの両方がある日は，読むときにどちらを使うかを決める．
 
 ```
 機体（Mac）
 ├─ Claude Code ──OTLP/HTTP JSON（60秒ごと）──────┐
 ├─ Codex ───────OTLP/HTTP JSON（定期と終了時）───┤
-└─ launchd ─────codexbarの直近14日の採取（毎晩）─┤
+└─ launchd ─────codexbarの直近の採取（毎晩）─────┤
                                                 ▼
 Cloudflare Access（/v1：service tokenの認証）
                                                 ▼
 Worker（/v1/metrics・/v1/import/codexbar・/api/*・画面）
                                                 ▼
-D1（daily・activity・last_seen・seen_requests）
+D1（daily・activity・last_seen・codexbar_captures・seen_requests）
                                                 ▲
 Cloudflare Access（/：GitHubかOTPのログイン）── ブラウザ
 ```
@@ -92,19 +92,31 @@ codexbarの日別の内訳は，OTelを正規化した4つの種別（I4）と�
 
 | 対象 | 置き場所 | 内容 |
 |---|---|---|
-| Claude Code | dotfilesの`claude/settings.json`の`env` | `CLAUDE_CODE_ENABLE_TELEMETRY=1`，`OTEL_METRICS_EXPORTER=otlp`，`OTEL_EXPORTER_OTLP_PROTOCOL=http/json`，`OTEL_EXPORTER_OTLP_ENDPOINT=https://usage.<domain>` |
+| Claude Code | dotfilesの`claude/settings.json`の`env` | `CLAUDE_CODE_ENABLE_TELEMETRY=1`，`OTEL_METRICS_EXPORTER=otlp`，`OTEL_LOGS_EXPORTER=none`，`OTEL_EXPORTER_OTLP_PROTOCOL=http/json`，`OTEL_EXPORTER_OTLP_ENDPOINT=https://usage.<domain>` |
 | Claude Codeの認証 | 同じsettings.jsonの`otelHeadersHelper` | headerを出すスクリプトを指す．起動時と29分ごとに実行される |
 | Codex | dotfilesの`codex/config.toml`の`[otel]` | `metrics_exporter`にOTLP/HTTP JSONのURL（`https://usage.<domain>/v1/metrics`）．`exporter`（log）と`trace_exporter`はnone |
 | Codexの認証 | 同じ`[otel]`の`headers_helper` | headerを出すスクリプトの絶対path．Codexは`CODEX_HOME`で実行し，既定で29分ごとに実行し直す |
 | headerを出すスクリプト | このrepoの`client/` | agenixが復号したservice token（`CF-Access-Client-Id`・`CF-Access-Client-Secret`）と，機体名（`scutil --get LocalHostName`）の`X-Agent-Usage-Machine`をJSONで出す |
 | projectと起動ID | agent-switchのclaude・codexのshim | `agent_usage.project`（起動したディレクトリのgitのtopの名前）と`agent_usage.launch_id`（UUID）を`OTEL_RESOURCE_ATTRIBUTES`に足す |
-| 毎晩の取り込み | dotfilesのlaunchd（各機体） | `client/agent-usage-sync`が，`backfill/`の未取り込みの採取と，`codexbar cost`の直近14日を，ツールごとに`/v1/import/codexbar`へ送る．毎日1回と，launchdへの登録時（`RunAtLoad`）に動く．寝ていて時刻を逃した日は，起きた後に動く |
+| 毎晩の取り込み | dotfilesのlaunchd（各機体） | `client/agent-usage-sync`が，`backfill/`の未取り込みの採取と，`codexbar cost`の直近の採取を，ツールごとに`/v1/import/codexbar`へ送る（手順は下）．毎日1回と，launchdへの登録時（`RunAtLoad`）に動く．寝ていて時刻を逃した日は，起きた後に動く |
 
 機体名をheaderで送るのは，shimを通らない起動（Desktop Appなど）でも機体を識別するためである．機体ごとに別のservice tokenを発行し，Workerがtokenから機体を引く方式も考えたが，機体ごとのsecretと，tokenと機体名の対応表が増える．持ち主1人の機体だけを扱うので，1つのtokenとheaderにした．
 
 `OTEL_*`の環境変数はshellでexportしない．CodexのSDKは`OTEL_EXPORTER_OTLP_HEADERS`を読み，既定の送信先（Statsig）への経路でもこの変数を見るので，WorkerのtokenがOpenAI側へ送られうる．Claude Codeの値はsettings.jsonの`env`に，Codexの値はconfig.tomlに書く．shimが渡すのは，claude・codexのプロセスへの`OTEL_RESOURCE_ATTRIBUTES`だけである．
 
-Claude Codeは`OTEL_METRICS_EXPORTER`だけを設定し，logsは送らせない．Workerにlogsの受け口は無い（届けば404になる）．フェーズ2で，logsの要求が届いていないことを確かめる．
+Claude Codeのlogsは，最初の反映から`OTEL_LOGS_EXPORTER=none`で止める．Workerにlogsの受け口は無い（届けば404になる）．フェーズ2で，logsの要求が届いていないことを確かめる．
+
+### 毎晩の取り込みの手順
+
+`client/agent-usage-sync`は，ツールごとに次の順で動く．
+
+1. `backfill/`の未取り込みの採取を，採取の日の古い順に取り込み，取り込めたものを`backfill/imported/`へ移す
+2. 採取の範囲の始まりを決める．前回の成功の日（`~/.local/state/agent-usage/last-sync`）があればその日，無ければ取り込んだ採取のうち最も新しい採取の日とする．どちらも無ければ（過去分の採取を保存していない機体の初回），365日分を採取して取り込み，終える
+3. 採取する日数は，始まりから今日までの日数を14日以上28日以下に収めた値とする．28日は，Claude Codeが会話の記録を消すまでの30日（既定）より短くするための上限である．始まりが28日より前なら，始まりから28日前までの日は採取できないので，その範囲を欠測としてlogに書く
+4. `codexbar cost --days <日数>`で採取し，取り込む
+5. 成功したら，前回の成功の日を今日にする
+
+採取のファイルの名前には，採取の日と機体のタイムゾーン（`date +%z`）を入れる（例：`2026-12-04_<機体名>_+0900_claude.json`）．取り込みスクリプトは，名前に`+0900`の無い保存済みの採取と，タイムゾーンが+0900でない機体での採取を送らずに止まる．
 
 機体の側で動くスクリプト（headerを出すスクリプト，取り込みスクリプト，毎晩の取り込みのスクリプト）は，このrepoの`client/`に置く．dotfilesは，このrepoをflake input（`flake = false`）として読み，スクリプトをPATHに置き，launchdのjobを宣言する．スクリプトの正本を1か所にし，版をflake.lockで固定するためである．
 
@@ -116,10 +128,10 @@ Claude Codeは`OTEL_METRICS_EXPORTER`だけを設定し，logsは送らせない
 |---|---|
 | Worker `agent-usage` | custom domain `usage.<domain>`．`workers_dev = false`，`preview_urls = false`（Accessを迂回するURLを作らない）．Workers Logsを有効にし，bodyとheaderはlogに出さない |
 | Accessのapp（閲覧） | `usage.<domain>`．userのメールアドレスだけを，GitHubかOTPのログインで許可する |
-| Accessのapp（受け口） | `usage.<domain>/v1`．service token `agent-usage-ingest`（期限1年）だけを許可する（Service Auth）．Accessは，より具体的なpathのappを優先する |
+| Accessのapp（受け口） | `usage.<domain>/v1`．service token `agent-usage-ingest`（期限1年）だけを許可する（Service Auth）．Accessは，より具体的なpathのappを優先する．期限の前に`refresh`（同じclient ID・secretのまま期限を延ばすAPI）で延ばす．secretが漏れたときは`rotate`（client IDを変えずにsecretを作り直し，古いsecretを無効にするAPI）を使い，agenixを差し替える．どちらもAccessのpolicyとWorkerの照合先は変わらない |
 | D1 `agent-usage` | 下のschema |
 | Cron Trigger | 毎日1回，7日より古い`seen_requests`を消す |
-| Workerの変数 | Accessのteam domain，2つのappのaud（D2の判断の対象），service tokenのclient ID（`wrangler secret`） |
+| Workerの変数 | Accessのteam domain，2つのappのaud（D2の判断の対象）．service tokenのclient IDと，閲覧を許すメールアドレス（D3）は`wrangler secret` |
 
 ### 認証
 
@@ -128,7 +140,7 @@ Workerは，`/v1/*`と`/api/*`の要求で`Cf-Access-Jwt-Assertion`を検証す�
 | path | 受け入れるJWT |
 |---|---|
 | `/v1/*` | aud = 受け口のapp，`common_name` = service tokenのclient ID |
-| `/api/*` | aud = 閲覧のapp，`email`がある |
+| `/api/*` | aud = 閲覧のapp，`email`が閲覧を許すメールアドレスのどれかと一致する |
 
 どちらも，issuer = `https://<team>.cloudflareaccess.com`，署名はそのteamのJWKS（`/cdn-cgi/access/certs`）で検証し，algはRS256だけを許し，期限（`exp`・`nbf`）を確かめる．pathごとにaudを分けるので，Accessのpathの正規化とWorkerのroutingが食い違っても，閲覧のJWTでは書き込めず，service tokenでは読めない．service tokenのJWTの`common_name`は，フェーズ1で実物のJWTで確かめる．
 
@@ -169,6 +181,15 @@ CREATE TABLE last_seen (
   PRIMARY KEY (machine, tool)
 ) WITHOUT ROWID;
 
+-- （日・機体・ツール）ごとに，いま入っているcodexbarの行の採取の時刻．古い採取で新しい採取を上書きしないために使う．
+CREATE TABLE codexbar_captures (
+  day          TEXT NOT NULL,
+  machine      TEXT NOT NULL,
+  tool         TEXT NOT NULL,
+  captured_at  INTEGER NOT NULL,      -- 採取の時刻（Unix秒）
+  PRIMARY KEY (day, machine, tool)
+) WITHOUT ROWID;
+
 -- 同じ要求の再送を二重に足さないための記録．
 CREATE TABLE seen_requests (
   hash         TEXT NOT NULL PRIMARY KEY,  -- SHA-256(機体名 + 改行 + 要求のbody)
@@ -190,7 +211,7 @@ CREATE TABLE seen_requests (
 
 | ID | 条件 | 実装の位置 |
 |---|---|---|
-| I1 | 同じ機体の同じ要求は1回しか足さない | `seen_requests`への通常の`INSERT`をbatchの先頭に置き，足し込みと同じD1 batch（transaction）で行う．主キーの違反でbatchが巻き戻ったときだけ，重複として200を返す．hashは機体名とbodyから作る |
+| I1 | 7日以内に同じ機体から届いた同じbodyは，1回しか足さない | `seen_requests`への通常の`INSERT`をbatchの先頭に置き，足し込みと同じD1 batch（transaction）で行う．主キーの違反でbatchが巻き戻ったときだけ，重複として200を返す．hashは機体名とbodyから作る．内容が同じでもbytesが違う再送（作り直したJSON）は除けない．Claude Codeが同梱するexporterの再送が同じbytesかは未確認である |
 | I2 | 対象のmetricはdeltaの値だけを足す | 対象のmetricの名前で選んでから，`aggregationTemporality`が1でなければ要求を400で断る．対象外のmetricのtemporalityは見ない |
 | I3 | Codexの`total`は保存せず，検算に使う | 同じ系列（resource・scope・モデル・区間・`token_type`以外の属性が同じdatapoint）で`total` = `input` + `output`が成り立たなければ，要求を400で断り，logに理由を出す |
 | I4 | トークン数は`input`・`cache_read`・`cache_write`・`output`の4つに分け，4つは重ならない | Claudeはそのまま保存する．Codexは同じ系列で`input` − `cached_input` − `cache_write_input`を`input`，`cached_input`を`cache_read`，`cache_write_input`を`cache_write`とする．引いた値が負なら400で断る．`reasoning`は`output`の内数として保存し，合計に足さない |
@@ -199,14 +220,15 @@ CREATE TABLE seen_requests (
 | I7 | 個人の情報を保存しない | メールアドレス・accountのID・organizationのID・hostのIDは読まない．projectはgitのtopの名前だけで，pathは受け取らない |
 | I8 | 対象外のmetricは足さない | 対象のmetricの名前の一覧に無いものは無視する |
 | I9 | 機体名の無い要求は断る | header `X-Agent-Usage-Machine`が無ければ400 |
-| I10 | codexbarの取り込みは，（日・機体・ツール）ごとの置き換えで，何度流しても同じ結果になる | その鍵のcodexbarの行をすべて消してから入れ直す．1要求の中の日は1つのbatchで書く |
+| I10 | codexbarの取り込みは，（日・機体・ツール）ごとの置き換えで，何度流しても同じ結果になる．古い採取で新しい採取を上書きしない | 送られた採取の時刻が`codexbar_captures`の時刻以上の鍵だけ，その鍵のcodexbarの行をすべて消してから入れ直し，時刻を更新する．古い鍵は飛ばし，飛ばした日を応答で返す．1要求の中の日は1つのbatchで書く |
 | I11 | OTelの足し込みは加算 | `ON CONFLICT DO UPDATE SET value = value + excluded.value` |
-| I12 | 毎晩の取り込みは直近14日を無条件に送る | 14日は，Claude Codeが古い会話の記録を消すまでの30日（既定）より短い．採取し直して記録が減った値で上書きすることはない |
+| I12 | 毎晩の取り込みは，前回の成功の日から今日までを，14日以上28日以下の範囲で無条件に送る | 「毎晩の取り込みの手順」のとおり．28日は，Claude Codeが古い会話の記録を消すまでの30日（既定）より短いので，記録が消えた後の採取で値を減らすことはない．28日より前で採取できなかった範囲は欠測としてlogに書く |
 | I13 | D1への書き込みが成功してから200を返し，失敗したら503を返す | 成功の応答はOTLPの仕様どおりJSONの`{}`．Claude Codeのexporter（OpenTelemetry JS）は429・502・503・504で再送する．Codexのexporter（`opentelemetry-otlp` 0.31.0）は再送しないので，Codexの欠けは毎晩の取り込みとI6で補う |
-| I14 | 1要求のdatapointは，メモリで鍵ごとに集約してから，1つのbatchで書く | D1の1文のbound parameterは100個，Freeの1回の起動のqueryは50個まで．`daily`は1文14行まで．取り込みは1要求31日までにする．表は`WITHOUT ROWID`にし，主キーのほかにindexを作らない |
+| I14 | 1要求のdatapointは，メモリで鍵ごとに集約してから，1つのbatchで書く | D1の1文のbound parameterは100個，Freeの1回の起動のqueryは50個まで．`daily`は1文14行まで．取り込みは1要求7日までとし，Workerが組み立てた文の数が40を超える要求は413で断る．取り込みスクリプトは413を受けたら1日ずつ送り直す（1日で40文を超えるのはモデルが約250個ある日で，起きない前提とし，起きたら止まってlogに書く）．表は`WITHOUT ROWID`にし，主キーのほかにindexを作らない |
 | I15 | Codexの`codex.turn.cost_microusd`は`reported_cost_usd`として保存し，価格表の計算値と足さない | OpenAIのturn-cost APIの見積もりで，届かないことがある．APIには出さず，照合でD1を直接読む |
 | I16 | 値が0のdatapointは`activity`の行を作らない | `last_seen`は，受け付けた要求ごとに更新する（生存の確認）．活動の判定と分ける |
 | I17 | Codexの`session_key`は，resourceの`agent_usage.launch_id`．無ければ`''`（セッション不明），projectも`''` | daemonが記録した分や，shimを通らない起動の分は，日別の合計には入り，カレンダーでは機体ごとの帯で描く |
+| I18 | 受け付ける値と系列を決めておく | 値は有限で0以上の数だけを受け，そうでなければ400で断る．Codexの系列は`input`・`output`・`total`を必須とし，欠ければ400．`cached_input`・`cache_write_input`・`reasoning_output`は省略可能で，欠ければ0とする．Claudeのdatapointは1つずつ独立に扱う |
 
 ### 境界条件
 
@@ -214,11 +236,13 @@ CREATE TABLE seen_requests (
 |---|---|
 | 「今月」の範囲 | Asia/Tokyoの暦月の1日から今日まで |
 | 「直近30日」「直近90日」 | 今日を含めて30日・90日 |
-| 日をまたぐdatapoint（開始が前日，終わりが当日） | 終わりの時刻の日に入れる（I5）．ずれは送信の間隔（60秒．延ばした場合は5分）以内 |
+| 日をまたぐdatapoint（開始が前日，終わりが当日） | 終わりの時刻の日に入れる（I5）．日と5分枠は，datapointの終わりの時刻による集計であり，個々の利用の時刻ではない．Codexはターンの終わりに記録するので，長いターンほど利用の時刻から離れる |
 | 利用の無い日 | 0として表示する |
 | OTelを有効にした日 | 特別に扱わない．その日にcodexbarの値のほうが大きければ，I6でcodexbarが選ばれる |
-| 起動済みで，設定の反映後も再起動していないセッション | OTelを送らない．その分はcodexbarの合計に入り，I6で補われる．カレンダーには出ない |
-| OTelが欠けた日 | 14日以内なら，毎晩の取り込みとI6で補われる．14日を超えて欠けたまま（機体が止まり続けた場合など）の日は補われない．`last_seen`の警告で1日以内に気づける |
+| 起動済みで，設定の反映後も再起動していないセッション | OTelを送らない．その分はcodexbarの合計に入るので，その日のcodexbarの合計がOTelより1%を超えて大きくなれば，I6でcodexbarが選ばれる．カレンダーには出ない |
+| OTelが欠けた日 | 毎晩の取り込みの範囲に入り，codexbarの採取があり，その合計がOTelより1%を超えて大きい日だけ，I6で補われる．採取できなかった日（I12の欠測）は補われない．送信の停止には`last_seen`の警告で1日以内に気づける |
+| 保存済みの採取と，次の採取の間の日 | 次の採取の範囲は前回の成功の日（初回は保存済みの採取の日）から始まるので，間は空かない．ただし28日より前の分はI12の欠測になる |
+| 古い採取を送り直した | I10で，その鍵より新しい採取が入っている日は飛ばされる |
 | 同じ要求の再送 | I1で二重に足さない |
 | 機体のheaderだけが違う同じbody | 別の要求として足す（hashに機体名を含む） |
 | 価格表に無いモデル | 費用を空にし，そのトークン数を`unpriced_tokens`として返す．画面に「価格未登録」と出す |
@@ -242,21 +266,24 @@ CREATE TABLE seen_requests (
 - 対象のmetricがcumulativeの要求が400で断られ，何も書かれない
 - 同じ機体から同じbodyを2回送ると，値が1回分のままである．同時に2回送っても同じである
 - 同じbodyを別の機体のheaderで送ると，2回分になる
-- D1の書き込みが失敗すると503が返る（D1をスタブにした単体テスト）
+- D1の書き込みが失敗すると503が返る．D1のbindingを包み，batchの末尾に失敗する文を足すテスト用の包みで，`seen_requests`の記帳も巻き戻り，同じ要求を送り直すと1回分だけ足されることを確かめる
+- 値が負・非有限の要求と，Codexの必須の系列（`input`・`output`・`total`）が欠けた要求が400で断られる．省略可能な系列が欠けた要求は0として受け付ける
 - 日本時間の0時をまたぐdatapointが，終わりの時刻の日に入る．1日以上先のdatapointは足されない
 - 値が0のdatapointは`activity`の行を作らず，`last_seen`は更新される
 - 起動IDの無いCodexの要求は，`session_key`と`project`が`''`になる
 - 出所の選択：OTelだけ→OTel，codexbarだけ→codexbar，codexbarがOTelより1%を超えて大きい→codexbar，その後にOTelが遅れて届いてcodexbarを超えた→OTel
 - codexbarの取り込みを2回流しても値が変わらない．モデルが1つ減った採取を流すと，そのモデルの行が消える
+- 新しい採取を入れた後に古い採取を送ると，その日は飛ばされ，応答に飛ばした日が入る
+- 文の数が40を超える取り込みの要求が413で断られ，何も書かれない．Freeの上限の近く（7日・文の数40）の要求は通る
 - Codexの費用が価格表どおりに計算され，価格表に無いモデルは費用が空で`unpriced_tokens`に入る
-- JWTの検証：無い，署名が違う，issuerが違う，期限切れ，`/v1`に閲覧のaud，`/api`に受け口のaud，`/v1`に別の`common_name`の要求が，それぞれ403になる
+- JWTの検証：無い，署名が違う，issuerが違う，期限切れ，`/v1`に閲覧のaud，`/api`に受け口のaud，`/v1`に別の`common_name`，`/api`に許されていないメールアドレスの要求が，それぞれ403になる
 
 ## APIとダッシュボード
 
 | path | 認証 | 内容 |
 |---|---|---|
 | `POST /v1/metrics` | service token | OTLP/HTTP JSONを受けて足し込む |
-| `POST /v1/import/codexbar` | service token | 取り込みスクリプトが作った採取（機体・ツール・日ごとの内訳とモデル別の合計，31日まで）で置き換える |
+| `POST /v1/import/codexbar` | service token | 取り込みスクリプトが作った採取（機体・ツール・採取の時刻・日ごとの内訳とモデル別の合計，7日まで）で置き換える．飛ばした日を返す |
 | `GET /api/summary?range=month\|30d\|90d&group=machine\|tool\|model` | ログイン | 日ごとと期間の合計（種別ごとのトークン数・費用），（日・機体・ツール）ごとに選ばれた出所，費用の算出元，`unpriced_tokens`，機体×ツールの`last_seen` |
 | `GET /api/activity?from=&to=` | ログイン | 5分枠の行（カレンダー用） |
 | `GET /` ほか | ログイン（Accessだけ） | ダッシュボード（Workers Static Assets） |

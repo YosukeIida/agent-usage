@@ -38,7 +38,7 @@
 | Grafana Cloud | Claude Codeのintegration（`http/protobuf`，cumulativeが必須） | 商用 | Mimirはdeltaを受けると400を返す（codex #38655） | 無料の保存期間は14日 |
 | AWS CloudWatch Coding Agent Insights | Claude Code・Codex・CopilotのOTLPのmetricを受ける | 商用 | 文書は「Codexの版によってはheaderの値の中の環境変数を展開しない」と注記している | Codexの利用者の属性を`OTEL_RESOURCE_ATTRIBUTES`で付ける手順は，この計画と同じ |
 | [DXのCodexコネクタ](https://docs.getdx.com/connectors/codex-otel/) | Codexのmetricだけを受ける．`protocol = "json"`とdeltaが必須 | 商用 | ― | Codexの側の設計が最も近い |
-| [CodexのOTel](https://github.com/openai/codex/tree/main/codex-rs/otel) | `[otel] metrics_exporter`にOTLP/HTTPのURL（`/v1/metrics`まで書く）．既定の送信先はStatsig | 公式 | `exporter`だけを設定してmetricが届かない（codex #33668）．送信はbest-effortで再送しない | `token_type = total`を捨て，histogramの`sum`を読む．`codex.turn.cost_microusd`（OpenAIのturn-cost APIの見積もり）は検算に使う |
+| [CodexのOTel](https://github.com/openai/codex/tree/main/codex-rs/otel) | `[otel] metrics_exporter`にOTLP/HTTPのURL（`/v1/metrics`まで書く）．既定の送信先はStatsig | 公式 | `exporter`だけを設定してmetricが届かない（codex #33668）．送信はbest-effortで再送しない（`opentelemetry-otlp` 0.31.0のソースで確認） | `token_type = total`を捨て，histogramの`sum`を読む．`codex.turn.cost_microusd`（OpenAIのturn-cost APIの見積もり）は検算に使う |
 | [OpenClawのdiagnostics-otel](https://docs.openclaw.ai/gateway/opentelemetry) | OTLP/HTTPのprotobufだけを送る．`openclaw.tokens`・`openclaw.cost.usd` | MIT | ― | `total`と`prompt`を含むので，足すと二重に数える．temporalityはcumulativeの可能性がある（未確認）．完成の後に，protobufの受信か別の経路で足す |
 
 ## 繰り返し出る需要
@@ -66,7 +66,7 @@
 |---|---|
 | 機体×ツールごとに，数える経路を1つにする（toard，CodexBar #3036） | 出所の選択I6．（日・機体・ツール）ごとに，OTelとcodexbarの一方だけを使う．選択は読むときに行うので，OTelが遅れて届いても選び直される |
 | 起動済みのプロセスは，設定を変えても再起動まで送らない（toard） | その分はcodexbarの合計に入り，I6でcodexbarが選ばれる．OTelの開始日を集計の規則に使わない |
-| サーバに届いた日は消さない（ccunified，aitrack） | 取り込みは（日・機体・ツール）ごとの置き換え（I10）で，日を消す操作を作らない．毎晩の取り込みは直近14日だけを送り，記録が消えた後の採取で古い日を上書きしない（I12） |
+| サーバに届いた日は消さない（ccunified，aitrack） | 取り込みは（日・機体・ツール）ごとの置き換え（I10）で，日を消す操作を作らない．毎晩の取り込みは28日より前を採取せず，記録が消えた後の採取で古い日を上書きしない（I12）．古い採取の送り直しは，採取の時刻で飛ばす（I10） |
 | 「多い側を採る」は，修正で値が減る場合に誤る（aitrack） | I6はcodexbarが1%を超えて多いときだけcodexbarを採る．codexbarの過大計上の不具合は，この規則では除けない．フェーズ5の照合で差を記録する |
 | 日別の合計を機体の間で足すのは，範囲が重ならないときだけ（CodexBar #3036） | OTelは各機体が自分の分を送るので重ならない．取り込みの前に，機体の間で記録を写していないことを確かめる |
 | タイムゾーンを1つに固定する（ccunified） | 日と5分枠はAsia/Tokyo（I5） |

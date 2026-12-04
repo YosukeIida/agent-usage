@@ -10,20 +10,24 @@
 
 - Mac StudioとMacBook AirのClaude Code・Codexの新しい利用量が，OTelでD1に届いている
 - 両機体の，OTelを有効にする前の分が，codexbarの採取から取り込まれている
-- 本番のダッシュボードで，今月・直近30日・直近90日の表示と，週のカレンダーが見られる
+- 本番のダッシュボードで，今月・直近30日・直近90日の表示と，週のカレンダーが見られる（確認はagentがuserのChromeで行う．GitHubの同意の画面などで止まったときだけuserが行う）
 - OTelとcodexbarの照合の結果が，docsに記録されている
 
 ## goの後，userの判断なしで完成まで進められるか
 
-フェーズ1〜6は，goの後にuserの判断なしで進められる．ただし，すべてがgoの当日に終わるわけではない．
+フェーズ1〜6は，goの後にuserの判断なしで進められる．ただし，すべてがgoの当日に終わるわけではない．フェーズの依存は，1→2→3→4→6の順で，5は2の後に観測の期間を経て，他のフェーズと別に終わる．
 
 | 範囲 | フェーズ | 終わる時期 | 前提 |
 |---|---|---|---|
-| agentが続けて進める | 1〜4・6 | goの当日 | U1が済み，D1で(a)を選んだならU4も済んでいる |
-| 丸1日分の記録が必要 | 5 | 設定反映日の翌日から7日以内 | userが翌日以降に作業の再開を頼む（判断は不要） |
+| agentが続けて進める | 1・2・3・4・6 | goの当日 | U1が済み，D1で(a)を選んだならU4も済んでいる |
+| 丸1日分の記録が必要 | 5 | 設定反映日の翌日から7日以内 | goの日に，このセッションへ翌日の10時ごろの再開を予約する（`CronCreate`．セッションの中だけで有効）．セッションが閉じていれば，userが「照合を進めて」と送る（判断は不要） |
 | userの操作が必要 | 7 | userがMacBook Airを起動し，`darwin-switch`を実行した後 | U2が済んでいる |
 
-途中で止まって報告するのは，計画の前提が崩れたとき（例：Accessで受け口のappを分けられない，CodexのOTelがWorkerに届かない）と，CloudflareやGitHubのOAuthの再同意を求められたときだけである．計測の結果で分かれる点（フェーズ2の表）は，分岐を先に決めてあるので止まらない．
+途中で止まって報告するのは，次のときだけである．計測の結果で分かれる点（フェーズ2の表）は，分岐を先に決めてあるので止まらない．
+
+- 計画の前提が崩れたとき（例：Accessで受け口のappを分けられない，CodexのOTelがWorkerに届かない）
+- CloudflareやGitHubのOAuthの再同意を求められたとき
+- D1で(b)を選び，CodexのCPU時間が上限を超えたとき
 
 ## goの前に決めること
 
@@ -32,7 +36,7 @@
 Codexの1回の送信は1.0〜1.6MBである．大半は内部の診断のmetricで，利用量は1ターンあたり6〜12個のdatapointにすぎないが，WorkerはJSONの全体をparseする必要がある．Workers FreeのCPU時間の上限は1要求10msで，Cloudflareの文書は大きなpayloadのparseに10〜20msかかると書いている．D1の書き込みの行数（Freeは1日10万行）は，1要求あたり約10行の見積もりでは足りる見込みで，判断を分けるのはCPU時間である．
 
 - **(a) Workers Paid（$5/月）を先に契約する（推奨）**：CPUは1要求30秒（既定），D1の書き込みは月5,000万行，1DB 10GBになる．計測の結果を待たずに，Codexのカレンダーまで作れる．
-- **(b) Freeで始める**：フェーズ1・2でCPU時間を計測する．Codexの要求が上限を超えたら，CodexのOTelを止め，Codexの合計は毎晩のcodexbarの取り込みだけにする．その場合，Codexのカレンダーは出ない．後でuserがPaidを契約すれば戻せる．
+- **(b) Freeで始める**：フェーズ1・2でCPU時間を計測する．Codexの要求が上限を超えたら，そこで止まり，userに2つから選んでもらう．1つ目はPaidを契約して続けること，2つ目はCodexのOTelを止め，Codexの合計を毎晩のcodexbarの取り込みだけにすること（Codexのカレンダーは出ず，完成の定義からCodexの新しいOTelを外す）である．
 
 ### D2 deployの設定をpublicのrepoに入れるか
 
@@ -54,9 +58,12 @@ goの後，agentは次の操作を聞かずに行う．
 - GitHubで`YosukeIida/agent-usage`をpublicで作り，pushする
 - CloudflareでD1を作り，Workerをdeployし，custom domain・Accessの2つのapp・policy・service token（期限1年）・Workerのsecretを作る
 - 合成の試験データをD1に書き，確かめた後に消す（機体名`synthetic-test`の行だけ）
+- codexbarの新しい採取で，同じ（日・機体・ツール）の`source = 'codexbar'`の行を，同じtransactionの中で置き換える（I10．OTelの行は消さない）
+- Mac Studioの2026-12-03の採取のファイルの名前に，機体のタイムゾーン（`+0900`）を足す．採取した機体のタイムゾーンが+0900であることを`date +%z`で確かめてから行う
 - dotfilesとdotfiles-privateの変更（settings.json・config.toml・shim・launchd・agenixのsecret・flake inputの追加とflake.lockの更新）のcommitとpush
 - Mac Studioでの`darwin-switch`の実行と，launchdのjobの手動の実行
 - 実装と計測のために，Codex・Claude Codeをhcの端末で起動する
+- フェーズ5の再開を，このセッションに予約する（`CronCreate`）
 - userのChrome（GitHubでログイン済み）で本番のダッシュボードを開いて確かめる．GitHubの同意の画面・パスワード・2段階認証が出たら，そこでuserに渡す
 
 次の操作はgoの範囲に入れない．
@@ -79,7 +86,7 @@ U2のコマンド（MacBook Airの端末で実行する）：
 
 ```sh
 d=~/.local/share/agent-usage/backfill; mkdir -p "$d"
-for p in claude codex; do codexbar cost --provider "$p" --format json --days 365 > "$d/$(date +%F)_$(scutil --get LocalHostName)_$p.json"; done
+for p in claude codex; do codexbar cost --provider "$p" --format json --days 365 > "$d/$(date +%F)_$(scutil --get LocalHostName)_$(date +%z)_$p.json"; done
 ls -la "$d"
 ```
 
@@ -87,7 +94,7 @@ ls -la "$d"
 
 ## フェーズ
 
-各フェーズは，前のフェーズが動く状態で終わってから始める．実装（コード・テスト・migration・deploy）はCodex（`cx personal`，hcの端末）が行い，Claudeが指示・レビュー・Cloudflare Accessとagenixの操作・照合を行う．
+各フェーズは，依存する前のフェーズ（1→2→3→4→6，5は2の後）が動く状態で終わってから始める．実装（コード・テスト・migration・deploy）はCodex（`cx personal`，hcの端末）が行い，Claudeが指示・レビュー・Cloudflare Accessとagenixの操作・照合を行う．
 
 ### フェーズ1 受け口と取り込みのAPIをdeployする
 
@@ -102,7 +109,8 @@ ls -la "$d"
 - `wrangler.jsonc`：custom domain，`workers_dev = false`，`preview_urls = false`，Cron Trigger，Workers Logs
 - Access：閲覧のapp，受け口のapp，service token（ClaudeがCloudflareのAPIで作る）
 - service tokenをagenixに入れ，期限の日付をdotfiles-privateに記録する（Claude）
-- service tokenの更新の手順書（新しいtokenを作る，agenixを差し替える，両機体に反映する，古いtokenを消す）
+- 閲覧を許すメールアドレス（D3）とservice tokenのclient IDを，`wrangler secret`で入れる
+- service tokenの更新の手順書：期限の前は`refresh`で延ばす（agenixもAccessもWorkerも変えない）．secretが漏れたときは`rotate`でsecretを作り直し，agenixを差し替えて両機体に反映する（client IDは変わらないので，AccessのpolicyとWorkerの照合先は変えない）
 - 1.6MB相当の合成のCodexの要求を作るスクリプト（個人の情報を含まない）
 
 終わりの条件
@@ -125,30 +133,31 @@ ls -la "$d"
 - `darwin-switch`で反映し，機体×ツールごとに設定反映日を記録する
 - 計測のために，新しいClaude CodeとCodexのセッションをhcの端末で起動する
 
-計測と分岐（どの分岐もuserの判断を要しない）
+計測と分岐（D1で(b)を選んだ場合のCPUの超過を除き，userの判断を要しない）
 
 | 計測 | 分岐 |
 |---|---|
 | Claude Codeの対話のセッションが，起動直後の無操作と，1回使った後の無操作で，要求を送るか（それぞれ3周期以上） | 無操作の間も送り続けるなら，`OTEL_METRIC_EXPORT_INTERVAL`を300000（5分）にする．5分枠のずれは1枠以内に収まる |
-| Workerの1要求のCPU時間（Workers Logs）とD1の書き込み行数 | D1で(b)を選び，Codexの要求が上限を超えるなら，CodexのOTelを止め，Codexの合計は毎晩のcodexbarだけにする |
-| CodexのTUIの利用量に，shimの起動IDとprojectが付くか | 付かない分は，日別の合計に入り，カレンダーでは機体ごとの帯で描く（I17）．`--no-daemon`は入れない（E4） |
+| Workerの1要求のCPU時間（Workers Logs）とD1の書き込み行数 | D1で(b)を選び，Codexの要求が上限を超えるなら，止まってuserに選んでもらう（D1の(b)の2つ） |
+| Codexの利用量のうち，shimの起動IDが付かない分の割合 | 付かない分は，日別の合計に入り，カレンダーでは機体ごとの帯で描く（I17）．`--no-daemon`は入れない（E4） |
 | D1の1日の書き込み行数 | D1で(b)を選び，上限の50%を超えるなら，Claude Codeの送信の間隔を5分にする |
-| Claude Codeのlogsの要求が届いていないか | 届いていたら，settingsに`OTEL_LOGS_EXPORTER=none`を足す |
+| Claude Codeのlogsの要求が届いていないか（`OTEL_LOGS_EXPORTER=none`を最初から設定する） | 届いていたら，計画の前提が崩れたとして止まる |
 | 復号したservice tokenを，userの対話のプロセスとlaunchdのjobが読めるか | 読めなければ，agenixの`owner`・`mode`を直す |
 
 終わりの条件
 
-- D1に，Mac Studioの機体名で，Claude CodeとCodexのOTelの行がある．Codexの5分枠の行に起動IDとprojectが付いている
+- D1に，Mac Studioの機体名で，Claude CodeとCodexのOTelの行がある
+- 計測のためにshimを通して起動したCodexのセッション（gitのrepoの中で起動したもの）の5分枠の行に，起動IDとprojectが付いている．起動IDの無い分は，I17のとおり`session_key`が`''`で入っている
 - 上の計測の結果と，選んだ分岐をdocsに記録した
 
 ### フェーズ3 過去分の取り込みと毎晩の取り込み
 
-**goal**：OTelを有効にする前の全期間の利用量がcodexbarの採取からD1に入り，その後も毎晩の取り込みで，直近14日のcodexbarの値がD1にそろっている状態にする．
+**goal**：OTelを有効にする前の全期間の利用量がcodexbarの採取からD1に入り，その後も毎晩の取り込みで，直近のcodexbarの値がD1にそろっている状態にする．
 
 作業
 
-- 取り込みスクリプト（`client/agent-usage-import`）：codexbarの採取から，日ごとの内訳とモデル別の合計・費用だけを取り出し（projectのpathは落とす），31日ずつ`/v1/import/codexbar`に送る．機体のタイムゾーンが+0900でなければ止まる
-- 毎晩の取り込み（`client/agent-usage-sync`）：`backfill/`の未取り込みの採取を古い順に取り込み，取り込めたものを`backfill/imported/`へ移す．続けて，`codexbar cost --days 14`をツールごとに取り込む
+- 取り込みスクリプト（`client/agent-usage-import`）：codexbarの採取から，日ごとの内訳とモデル別の合計・費用だけを取り出し（projectのpathは落とす），7日ずつ（413なら1日ずつ）`/v1/import/codexbar`に送る．名前に`+0900`の無い保存済みの採取と，タイムゾーンが+0900でない機体での採取は送らずに止まる
+- 毎晩の取り込み（`client/agent-usage-sync`）：architecture.mdの「毎晩の取り込みの手順」のとおり．`backfill/`の未取り込みの採取を古い順に取り込み，続けて，前回の成功の日から今日まで（14日以上28日以下）を採取して取り込む
 - dotfilesのlaunchd（毎日4時と`RunAtLoad`）
 - Mac Studioの2026-12-03の採取（`backfill/`に保存済み）を，最初の実行で取り込む
 - 機体の間で会話の記録（`~/.claude/projects`・`~/.codex/sessions`）を同期していないことを確かめる．同期していれば，日別の合計を足すと二重に数える
@@ -156,7 +165,7 @@ ls -la "$d"
 終わりの条件
 
 - `launchctl kickstart`でjobを手で1回実行し，成功のlogが出る
-- 設定反映日より前の各日のAPIの値が，採取の値と一致する
+- D1を直接読み（`wrangler d1 execute`），設定反映日より前の全期間の各日の値が，採取の値と一致する．APIの3つの期間の合計も，D1から計算した値と一致する
 - jobをもう1回実行しても値が変わらない
 
 ### フェーズ4 ダッシュボード（合計の表示）
@@ -171,7 +180,7 @@ ls -la "$d"
 終わりの条件
 
 - `wrangler dev`の画面で，3つの期間と3つの分け方をagentがブラウザで操作し，表示の値がAPIの値と一致する
-- 本番の画面を，userのChrome（GitHubでログイン済み）でagentが開き，同じ確認をする．同意の画面などで止まった場合は，本番の確認をuserに渡し，完成の条件から外す
+- 本番の画面を，userのChrome（GitHubでログイン済み）でagentが開き，同じ確認をする．同じChromeから`/v1/metrics`へのPOSTがAccessで止まる（閲覧のログインでは書き込めない）ことも確かめる．同意の画面などで止まった場合は，本番の確認をuserに頼む（完成の定義の3つ目）
 
 ### フェーズ5 照合
 
@@ -203,12 +212,12 @@ ls -la "$d"
 **goal**：MacBook AirのClaude Code・Codexの利用量も届き，過去分も取り込まれた状態にする．
 
 - user：MacBook Airを起動し，dotfilesとdotfiles-privateをpullして`darwin-switch`を実行する（コマンドはagentが渡す）
-- 自動：launchdのjobが登録時に動き，U2で保存した採取と直近14日を取り込む
+- 自動：launchdのjobが登録時に動き，U2で保存した採取を取り込み，続けてU2の日から今日まで（28日まで）を採取して取り込む
 - agent：MacBook Airの機体名のOTelの行とcodexbarの行が届いたことを確かめる．MacBook AirへのSSHの経路があれば，agentがlogも読む
 
 U2の採取が無い場合は，フェーズ7の時点の採取だけになり，Claudeは30日より前の分が欠ける．
 
-終わりの条件：ダッシュボードに2台の機体が出て，MacBook AirのClaude CodeとCodexのOTelの行がある．
+終わりの条件：ダッシュボードに2台の機体が出て，MacBook AirのClaude CodeとCodexのOTelの行がある．MacBook Airの毎晩の取り込みのlogに欠測の範囲（I12）が無いかを確かめ，あればdocsに記録した．
 
 ## 未確定の点と，決めてある扱い
 
