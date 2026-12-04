@@ -86,7 +86,7 @@ personalの`CODEX_HOME`では，managed daemon（`codex app-server --managed-dae
 | モデル別 | `modelBreakdowns[]`の`modelName`・`totalTokens`・`cost`だけで，内訳は無い | 同じ |
 | 日の区切り | 機体のタイムゾーン | 同じ |
 
-codexbarの日別の内訳は，OTelを正規化した4つの種別（I4）と同じ意味になる．codexbarの値にはOTelの正規化を当てない．
+Claudeでは，codexbarの日別の内訳はOTelを正規化した4つの種別（I4）とそれぞれ対応する．Codexでは，codexbarに`cacheCreationTokens`が無く，キャッシュ書き込みが`inputTokens`に含まれるかは確かめていない．このため，OTelとcodexbarは合計で比べ，種別ごとの差は記録だけにする．codexbarの値にはOTelの正規化を当てない．
 
 ## 送る側の設定
 

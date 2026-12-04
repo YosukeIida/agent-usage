@@ -47,7 +47,7 @@ Codexの1回の送信は1.0〜1.6MBである．大半は内部の診断のmetric
 - **(a) publicのrepoに入れる（推奨）**：どれも秘密ではない．D1のIDとaudは，Cloudflareの認証が無ければ使えない．domainは，dotfiles（public）が既に同じdomainの他のsubdomainを出している．
 - **(b) dotfiles-privateに置き，deployの時に写す**：手順が1つ増える．
 
-service tokenの値・client IDと機体名は，どちらの場合もrepoに入れない．
+service tokenの値・client IDと機体名は，どちらの場合もrepoに入れない．この計画の文書には，wranglerのOAuthの期限切れ，Claude Codeのサインインの期限，Mac Studioのタイムゾーンの設定の変更日など，accountや機体の状態も書いてある．秘密でも機体を特定する情報でもないので，(a)でも(b)でも文書はそのまま公開する．
 
 ### D3 ダッシュボードに入れる人
 
@@ -195,7 +195,7 @@ ls -la "$d"
 
 | 結果 | 扱い |
 |---|---|
-| 4つの種別の差が±1%以内 | OTelの経路は動いていると判断し，記録する |
+| 合計（4つの種別の和）の差が±1%以内 | OTelの経路は動いていると判断し，記録する．種別ごとの差も記録する（Codexのcodexbarの記録にはcache_writeが無いので，種別ごとの差は合否に使わない） |
 | OTelが少ない | 起動済みで再起動していないセッションが残っていないかを確かめる．codexbarの合計がOTelより1%を超えて大きければ，I6でcodexbarが選ばれる |
 | OTelがcodexbarより1%を超えて多い | 原因を調べて記録する（codexbar側の記録の不完全さの報告がある．prior-art.md） |
 | 価格表の計算値と`reported_cost_usd`が10%を超えて違う | 価格表を公式のページで確かめ直す |
