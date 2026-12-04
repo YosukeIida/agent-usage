@@ -13,4 +13,4 @@ Mac Studioで，毎晩の取り込み（`agent-usage-sync`）を手で実行し�
 
 ## 会話の記録の同期
 
-Mac Studioの`~/.claude/projects`と`~/.codex/sessions`は，機体の外と同期していない．同期の道具（Syncthing・Resilio・Dropbox・Unison）は動いておらず，どちらのディレクトリもiCloudの対象ではない．`CODEX_HOME`ごとの`sessions`は`~/.codex/sessions`へのsymlinkで，同じ機体の中で1つを共有している．codexbarの採取は機体ごとに足すので，二重に数えない．
+Mac Studioの`~/.claude/projects`と`~/.codex/sessions`は，機体の外と同期していない．同期の道具（Syncthing・Resilio・Dropbox・Unison）は動いておらず，どちらのディレクトリもiCloud Driveが同期する場所（`~/Library/Mobile Documents`・デスクトップ・書類）の外にある．`CODEX_HOME`ごとの`sessions`は`~/.codex/sessions`へのsymlinkで，同じ機体の中で1つを共有している．codexbarの採取は機体ごとに足すので，二重に数えない．
