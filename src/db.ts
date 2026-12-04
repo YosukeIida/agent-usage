@@ -1,4 +1,3 @@
-export type Tool = 'claude' | 'codex'
 export const tokenKinds = ['input', 'cache_read', 'cache_write', 'output'] as const
 
 export function upserts(db: D1Database, table: 'daily' | 'activity' | 'last_seen', rows: (string | number)[][]) {

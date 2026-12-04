@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>エージェント利用状況</title>
+  <link rel="stylesheet" href="./style.css">
+  <script defer src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.5.1/chart.umd.min.js"
+    integrity="sha384-jb8JQMbMoBUzgWatfe6COACi2ljcDdZQ2OxczGA3bGNeWe+6DChMTBJemed7ZnvJ"
+    crossorigin="anonymous"></script>
+  <script type="module" src="./main.ts"></script>
+</head>
+<body>
+  <header>
+    <div class="frame masthead">
+      <h1>エージェント利用状況</h1>
+      <nav aria-label="表示">
+        <a href="#usage" data-view="usage">利用量</a>
+        <a href="#calendar" data-view="calendar">カレンダー</a>
+      </nav>
+    </div>
+  </header>
+  <main class="frame">
+    <section id="usage" aria-labelledby="usage-title">
+      <div class="heading">
+        <div><h2 id="usage-title">利用量</h2><p id="period" class="muted"></p></div>
+        <div class="controls">
+          <label>期間
+            <select id="range">
+              <option value="month">今月</option>
+              <option value="30d">直近30日</option>
+              <option value="90d">直近90日</option>
+            </select>
+          </label>
+          <label>集計単位
+            <select id="group">
+              <option value="machine">機体</option>
+              <option value="tool">ツール</option>
+              <option value="model">モデル</option>
+            </select>
+          </label>
+        </div>
+      </div>
+      <p id="summary-status" role="status"></p>
+      <div id="summary" hidden>
+        <section class="panel" aria-labelledby="daily-title">
+          <div class="heading panel-heading">
+            <h3 id="daily-title">日ごとの利用量</h3>
+            <label>表示項目
+              <select id="measure">
+                <option value="cost_usd">費用（USD）</option>
+                <option value="output">出力トークン</option>
+                <option value="total">全トークン</option>
+              </select>
+            </label>
+          </div>
+          <ul id="chart-legend" class="legend" aria-label="グラフの凡例"></ul>
+          <div class="plot"><canvas id="chart" role="img" aria-label="日ごとの積み上げ棒グラフ"></canvas></div>
+          <p id="chart-status" class="muted"></p>
+          <details id="codexbar-days">
+            <summary id="codexbar-label"></summary>
+            <ul id="codexbar-list" class="source-days"></ul>
+          </details>
+        </section>
+        <section class="panel" aria-labelledby="totals-title">
+          <div class="panel-heading"><h3 id="totals-title">期間の合計</h3></div>
+          <table id="totals">
+            <thead><tr><th scope="col" id="group-title">機体</th><th scope="col">費用（USD）</th><th scope="col">出力</th><th scope="col">全トークン</th><th scope="col">入力</th><th scope="col">キャッシュ読込</th><th scope="col">キャッシュ書込</th></tr></thead>
+            <tbody></tbody>
+          </table>
+          <p id="cost-note" class="note"></p>
+        </section>
+        <section class="panel" aria-labelledby="receipts-title">
+          <div class="panel-heading"><h3 id="receipts-title">最終受信</h3><p class="muted">機体とツールごとのOTel受信時刻（日本時間）</p></div>
+          <ul id="receipts" class="receipts"></ul>
+        </section>
+      </div>
+    </section>
+    <section id="calendar" aria-labelledby="calendar-title" hidden>
+      <div class="heading">
+        <div><h2 id="calendar-title">活動カレンダー</h2><p id="week" class="muted"></p></div>
+        <div class="controls">
+          <button id="previous" type="button">前の週</button>
+          <button id="current" type="button">今週</button>
+          <button id="next" type="button">次の週</button>
+        </div>
+      </div>
+      <p id="calendar-status" role="status"></p>
+      <div id="calendar-body" hidden>
+        <p class="muted">日本時間の5分枠に集計したOTelの活動です．色はプロジェクトを表します．帯を選ぶと詳細を表示します．</p>
+        <ul id="projects" class="legend" aria-label="プロジェクトの凡例"></ul>
+        <p id="band-detail" class="note" role="status"></p>
+        <div id="machines"></div>
+      </div>
+    </section>
+  </main>
+</body>
+</html>

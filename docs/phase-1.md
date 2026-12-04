@@ -32,7 +32,7 @@ API実装版のD1には`migrations/0001_initial.sql`を適用する．本番で�
 }
 ```
 
-`/api/summary`は`range`の既定値を`month`，`group`の既定値を`machine`とする．`days`は日ごとの全体値，`period`は期間の全体値，`daily_groups`と`totals`は指定した軸で集約した日別値と期間値である．`sources`に採用した出所，`last_seen`に最終受信時刻を返す．費用はUSDで，`cost_sources`に算出元を返す．Codexの価格表の実データはフェーズ4で登録する．現在の未登録モデルの費用は`null`となり，トークン数は`unpriced_tokens`に入る．
+`/api/summary`は`range`の既定値を`month`，`group`の既定値を`machine`とする．`days`は日ごとの全体値，`period`は期間の全体値，`daily_groups`と`totals`は指定した軸で集約した日別値と期間値である．`sources`に採用した出所，`last_seen`に最終受信時刻を返す．費用はUSDで，`cost_sources`に算出元を返す．CodexのOTelの費用には[価格表](prices.md)を使う．未登録モデルを含む集計では，価格が分かる分だけを費用に加える．算出できた費用が無ければ`cost_usd`は`null`となり，価格未登録のトークン数は`unpriced_tokens`に入る．
 
 `/api/activity`の`from`と`to`はJSTの`YYYY-MM-DDTHH:MM`．区間は`from`を含み`to`を含まない．
 

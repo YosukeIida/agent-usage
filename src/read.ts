@@ -1,7 +1,9 @@
-import { dayMs, InvalidRequest, isDay, jst, tokenKinds, type Tool } from './db'
+import type { Activity, Summary, Tool, Usage } from './api'
+import { dayMs, InvalidRequest, isDay, jst, tokenKinds } from './db'
 import priceTable from './prices.json'
 
-type Prices = Record<string, Record<(typeof tokenKinds)[number], number>>
+const prices: Record<string, Record<(typeof tokenKinds)[number], number>> = priceTable
+
 type Daily = {
   day: string
   machine: string
@@ -11,14 +13,13 @@ type Daily = {
   kind: string
   value: number
 }
-type Usage = ReturnType<typeof emptyUsage>
 
-function emptyUsage() {
+function emptyUsage(): Usage {
   return {
-    input: 0 as number | null, cache_read: 0 as number | null,
-    cache_write: 0 as number | null, output: 0 as number | null,
-    reasoning: 0 as number | null, total: 0, cost_usd: null as number | null,
-    unpriced_tokens: 0, cost_sources: [] as string[],
+    input: 0, cache_read: 0,
+    cache_write: 0, output: 0,
+    reasoning: 0, total: 0, cost_usd: null,
+    unpriced_tokens: 0, cost_sources: [],
   }
 }
 
@@ -38,7 +39,7 @@ function aggregate(map: Map<string, Usage>, key: string, usage: Usage) {
   map.set(key, total)
 }
 
-export async function summary(db: D1Database, range: string, group: string, prices: Prices = priceTable) {
+export async function summary(db: D1Database, range: string, group: string): Promise<Summary> {
   if (range !== 'month' && range !== '30d' && range !== '90d') throw new InvalidRequest('invalid range')
   if (group !== 'machine' && group !== 'tool' && group !== 'model') throw new InvalidRequest('invalid group')
   const now = Date.now()
@@ -63,7 +64,7 @@ export async function summary(db: D1Database, range: string, group: string, pric
     SELECT period.* FROM period JOIN choices USING(day,machine,tool,source)
     ORDER BY day,machine,tool,model,kind
   `).bind(start, end).all<Daily>()
-  const lastSeen = await db.prepare('SELECT * FROM last_seen ORDER BY machine,tool').all()
+  const lastSeen = await db.prepare('SELECT * FROM last_seen ORDER BY machine,tool').all<Summary['last_seen'][number]>()
   const modelRows = new Map<string, { row: Daily; values: Map<string, number> }>()
   const sources = new Map<string, Pick<Daily, 'day' | 'machine' | 'tool' | 'source'>>()
   for (const row of results) {
@@ -139,6 +140,6 @@ function isBucket(value: string) {
 export async function activity(db: D1Database, from: string, to: string) {
   if (!isBucket(from) || !isBucket(to) || from >= to) throw new InvalidRequest('invalid activity interval')
   const { results } = await db.prepare('SELECT * FROM activity WHERE bucket >= ? AND bucket < ? ORDER BY bucket,machine,tool,project,session_key,kind')
-    .bind(from, to).all()
+    .bind(from, to).all<Activity>()
   return { activity: results }
 }

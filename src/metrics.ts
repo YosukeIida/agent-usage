@@ -1,4 +1,5 @@
-import { dayMs, InvalidRequest, jst, label, nonnegative, tokenKinds, upserts, type Tool } from './db'
+import type { Tool } from './api'
+import { dayMs, InvalidRequest, jst, label, nonnegative, tokenKinds, upserts } from './db'
 
 type Attribute = { key: string; value: { stringValue?: string } }
 type Point = {

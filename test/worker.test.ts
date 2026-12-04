@@ -1,7 +1,6 @@
 import { applyD1Migrations, env, type D1Migration } from 'cloudflare:test'
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import worker, { type Bindings } from '../src/index'
-import { summary } from '../src/read'
 
 const bindings = {
   ...(env as Bindings),
@@ -281,17 +280,25 @@ describe('captures and summaries', () => {
   })
 
   it('prices known Codex models and identifies unpriced tokens', async () => {
-    const cost = metric('codex.turn.cost_microusd', [{ ...point, asInt: '900000' }])
-    expect((await send(otlp([codex({ input: 100, output: 10, total: 110, cached_input: 40, cache_write_input: 10 }),
-      codex(undefined, 'unpriced'), cost]))).status).toBe(200)
-    const result = await summary(db, '30d', 'model', {
-      'test-model': { input: 2, output: 8, cache_read: 1, cache_write: 3 },
+    const cost = metric('codex.turn.cost_microusd', [{
+      ...point, attributes: [attr('model', 'gpt-6.2-sol')], asInt: '900000',
+    }])
+    expect((await send(otlp([
+      codex({ input: 100, output: 10, total: 110, cached_input: 40, cache_write_input: 10 }, 'gpt-6.2-sol'),
+      codex(undefined, 'codex-auto-review'), cost,
+    ]))).status).toBe(200)
+    const response = await request('/api/summary?range=30d&group=model')
+    expect(response.status).toBe(200)
+    const result = await response.json()
+    expect(result).toMatchObject({
+      period: { cost_usd: 0.000229, unpriced_tokens: 110 },
+      totals: [
+        { key: 'codex-auto-review', cost_usd: null, unpriced_tokens: 110 },
+        { key: 'gpt-6.2-sol', cost_usd: 0.000229, cost_sources: ['price_table'], unpriced_tokens: 0 },
+      ],
     })
-    expect(result.totals).toMatchObject([
-      { key: 'test-model', cost_usd: 0.00025, cost_sources: ['price_table'], unpriced_tokens: 0 },
-      { key: 'unpriced', cost_usd: null, unpriced_tokens: 110 },
-    ])
-    expect(result.days).toHaveLength(30)
+    expect(result).toHaveProperty('days', expect.arrayContaining([expect.objectContaining({ day })]))
+    expect(result).toHaveProperty('days.length', 30)
   })
 })
 
