@@ -131,7 +131,7 @@ Claude Codeのlogsは，最初の反映から`OTEL_LOGS_EXPORTER=none`で止め�
 | Accessのapp（受け口） | `usage.<domain>/v1`．service token `agent-usage-ingest`（期限1年）だけを許可する（Service Auth）．Accessは，より具体的なpathのappを優先する．期限の前に`refresh`（同じclient ID・secretのまま期限を延ばすAPI）で延ばす．secretが漏れたときは`rotate`（client IDを変えずにsecretを作り直し，古いsecretを無効にするAPI）を使い，agenixを差し替える．どちらもAccessのpolicyとWorkerの照合先は変わらない |
 | D1 `agent-usage` | 下のschema |
 | Cron Trigger | 毎日1回，7日より古い`seen_requests`を消す |
-| Workerの変数 | Accessのteam domain，2つのappのaud（D2の判断の対象）．service tokenのclient IDと，閲覧を許すメールアドレス（D3）は`wrangler secret` |
+| Workerの変数 | Accessのteam domain，2つのappのaud（D2の決定でpublicのrepoに入れる）．service tokenのclient IDと，閲覧を許すメールアドレス（D3）は`wrangler secret` |
 
 ### 認証
 

@@ -15,11 +15,11 @@
 
 ## goの後，userの判断なしで完成まで進められるか
 
-フェーズ1〜6は，goの後にuserの判断なしで進められる．ただし，すべてがgoの当日に終わるわけではない．フェーズの依存は，1→2→3→4→6の順で，5は3の後に観測の期間を経て，他のフェーズと別に終わる．D1で(a)を選べば，goの後にuserの判断が必要になる点は無い．(b)を選ぶと，CodexのCPU時間が上限を超えたときに1回だけ判断が必要になる．
+フェーズ1〜6は，goの後にuserの判断なしで進められる．ただし，すべてがgoの当日に終わるわけではない．フェーズの依存は，1→2→3→4→6の順で，5は3の後に観測の期間を経て，他のフェーズと別に終わる．D1〜D3を決めたので，goの後にuserの判断が必要になる点は無い．
 
 | 範囲 | フェーズ | 終わる時期 | 前提 |
 |---|---|---|---|
-| agentが続けて進める | 1・2・3・4・6 | goの当日 | U1が済み，D1で(a)を選んだならU4も済んでいる |
+| agentが続けて進める | 1・2・3・4・6 | goの当日 | U1が済んでいる |
 | 丸1日分の記録が必要 | 5 | 設定反映日の翌々日から，最長で設定反映日の8日後 | goの日に，このセッションへ毎日10時ごろの確認を予約する（`CronCreate`．セッションの中だけで有効で，フェーズ5が終われば消す）．セッションが閉じていれば，userが「照合を進めて」と送る（判断は不要） |
 | userの操作が必要 | 7 | userがMacBook Airを起動し，`darwin-switch`を実行した後 | U2が済んでいる |
 
@@ -29,29 +29,31 @@
 
 - 計画の前提が崩れたとき（例：Accessで受け口のappを分けられない，CodexのOTelがWorkerに届かない）
 - CloudflareやGitHubのOAuthの再同意を求められたとき
-- D1で(b)を選び，CodexのCPU時間が上限を超えたとき
 
-## goの前に決めること
+## 決めたこと（2026-12-04，user）
 
-### D1 Workersのplan
+### D1 Workersのplan：Freeで始める
 
-Codexの1回の送信は1.0〜1.6MBである．大半は内部の診断のmetricで，利用量は1ターンあたり6〜12個のdatapointにすぎないが，WorkerはJSONの全体をparseする必要がある．Workers FreeのCPU時間の上限は1要求10msで，Cloudflareの文書は大きなpayloadのparseに10〜20msかかると書いている．D1の書き込みの行数（Freeは1日10万行）は，1要求あたり約10行の見積もりでは足りる見込みで，判断を分けるのはCPU時間である．
+Codexの1回の送信は1.0〜1.6MBである．大半は内部の診断のmetricで，利用量は1ターンあたり6〜12個のdatapointにすぎないが，WorkerはJSONの全体をparseする必要がある．Workers FreeのCPU時間の上限は1要求10msである．ただし，Freeでも10msを超えた要求が打ち切られなかった観測がある（2026-10，EmDash）．D1の書き込みの行数（Freeは1日10万行）は，1要求あたり約10行の見積もりでは足りる見込みである．
 
-- **(a) Workers Paid（$5/月）を先に契約する（推奨）**：CPUは1要求30秒（既定），D1の書き込みは月5,000万行，1DB 10GBになる．計測の結果を待たずに，Codexのカレンダーまで作れ，goの後にuserの判断が必要になる点が無くなる．
-- **(b) Freeで始める**：フェーズ1で，1.6MB相当の合成のCodexの要求（bodyを1件ずつ変えたもの）を本番に20回送り，CPU時間が1回も上限を超えなければ合格とする．フェーズ2でも，実際のCodexの要求のCPU時間を見続ける．どちらかで上限を超えたら，そこで止まり，userに2つから選んでもらう．1つ目はPaidを契約して続けること，2つ目はCodexのOTelを止め，Codexの合計を毎晩のcodexbarの取り込みだけにすること（Codexのカレンダーは出ず，完成の定義からCodexの新しいOTelを外す）である．
+- 合否は，CPU時間の値ではなく，実際に打ち切られたか（Workers Logsの`outcome`が`exceededCpu`）で決める
+- フェーズ1で，1.6MB相当の合成のCodexの要求（bodyを1件ずつ変えたもの）を本番に20回送り，打ち切りが0回なら合格とする．フェーズ2でも，実際のCodexの要求の打ち切りを見続ける
+- どちらかで打ち切りが起きたら，止まらずにCodexのOTelを止め，Codexの合計は毎晩のcodexbarの取り込みだけにする．Codexのカレンダーは出ず，完成の定義からCodexの新しいOTelを外す．そのことを報告し，Paidの契約で戻すかは後でuserが決める
 
-### D2 deployの設定をpublicのrepoに入れるか
+### D2 deployの設定：publicのrepoに入れる
 
-`wrangler.jsonc`とWorkerの変数には，D1のdatabase ID，custom domainの名前，Accessのteam domain，2つのappのaudを書く．
+`wrangler.jsonc`とWorkerの変数に，D1のdatabase ID，custom domainの名前，Accessのteam domain，2つのappのaudを書き，publicのrepoに入れる．どれも秘密ではない．D1のIDとaudは，Cloudflareの認証が無ければ使えない．domainは，dotfiles（public）が既に同じdomainの他のsubdomainを出している．
 
-- **(a) publicのrepoに入れる（推奨）**：どれも秘密ではない．D1のIDとaudは，Cloudflareの認証が無ければ使えない．domainは，dotfiles（public）が既に同じdomainの他のsubdomainを出している．
-- **(b) dotfiles-privateに置き，deployの時に写す**：手順が1つ増える．
+service tokenの値・client IDと機体名は，repoに入れない．この計画の文書には，wranglerのOAuthの期限切れ，Claude Codeのサインインの期限，Mac Studioのタイムゾーンの設定の変更日など，accountや機体の状態も書いてある．秘密でも機体を特定する情報でもないので，文書はそのまま公開する．
 
-service tokenの値・client IDと機体名は，どちらの場合もrepoに入れない．この計画の文書には，wranglerのOAuthの期限切れ，Claude Codeのサインインの期限，Mac Studioのタイムゾーンの設定の変更日など，accountや機体の状態も書いてある．秘密でも機体を特定する情報でもないので，(a)でも(b)でも文書はそのまま公開する．
+### D3 ダッシュボードに入れる人：userのGitHubのアカウント
 
-### D3 ダッシュボードに入れる人
+AccessのGitHubのログインで，userのGitHubのアカウントのメールアドレスだけを許可する．GitHubのprimaryのメールアドレスは`gh`のscopeでは読めないので，フェーズ1で次のように決める．
 
-Accessのログイン（GitHubかOTP）で許可するメールアドレスを決める．既定はuserの1件である．
+1. 閲覧のappに，既存の再利用できるpolicyのうち，userのエンジニアリングの用途のメールアドレス1件を許可するものを付けて作る（policyの名前は所有者のprivateな記録にある）
+2. agentがuserのChromeで閲覧のappを開き，GitHubでログインする
+3. 入れればそのまま使う．断られたら，Accessの拒否の画面に出るメールアドレス（GitHubがAccessに渡したもの）を許可する新しいpolicyを作り，閲覧のappに付け替える
+4. 決めたメールアドレスを，Workerの`wrangler secret`にも入れる
 
 ## goの範囲
 
@@ -72,7 +74,7 @@ goの後，agentは次の操作を聞かずに行う．
 
 - 起動済みのClaude Code・Codexのセッションと，Codexのdaemonの再起動．設定は，次に起動したセッションから効く
 - MacBook Airの操作（フェーズ7でuserが行う）
-- Workers Paidの契約（U4）
+- Workers Paidの契約
 - 合成の試験データ以外のD1の行の削除
 
 ## goの前のuserの作業
@@ -82,7 +84,6 @@ goの後，agentは次の操作を聞かずに行う．
 | U1 | `wrangler login`の同意を押す（agentが起動し，ブラウザに出る許可の画面でuserが押す） | wranglerのOAuthが期限切れで，更新に失敗した |
 | U2 | MacBook Airで，今日のうちに過去分を保存する（下のコマンド） | Claude Codeは30日より古い会話の記録を消すので，取り込める範囲が日々減る |
 | U3 | Mac StudioのClaude Codeに再ログインする（`claude auth login`，2026-12-05〜08の前） | サインインの期限が近く，実装を担うClaude Codeが止まる |
-| U4 | D1で(a)を選んだら，CloudflareのダッシュボードでWorkers Paidを契約する | 有料のplanはAPIで契約できない |
 | U5 | Chromeで，GitHubでログインする既存のAccessのappを一度開き，ログインした状態にしておく（済んでいれば不要） | フェーズ4・6の本番の確認を，agentが同意の画面で止まらずに行うため |
 
 U2のコマンド（MacBook Airの端末で実行する）：
@@ -137,14 +138,14 @@ ls -la "$d"
 - `darwin-switch`で反映し，機体×ツールごとに設定反映日を記録する
 - 計測のために，新しいClaude CodeとCodexのセッションをhcの端末で起動する
 
-計測と分岐（D1で(b)を選んだ場合のCPUの超過を除き，userの判断を要しない）
+計測と分岐（どの分岐もuserの判断を要しない）
 
 | 計測 | 分岐 |
 |---|---|
 | Claude Codeの対話のセッションが，起動直後の無操作と，1回使った後の無操作で，要求を送るか（それぞれ3周期以上） | 無操作の間も送り続けるなら，`OTEL_METRIC_EXPORT_INTERVAL`を300000（5分）にする |
-| Workerの1要求のCPU時間（Workers Logs）とD1の書き込み行数 | D1で(b)を選び，Codexの要求が上限を超えるなら，止まってuserに選んでもらう（D1の(b)の2つ） |
+| Workerの1要求のCPU時間と打ち切りの有無（Workers Logs），D1の書き込み行数 | Codexの要求が打ち切られたら，D1の決定のとおりCodexのOTelを止めて進める |
 | Codexの利用量のうち，shimの起動IDが付かない分の割合 | 付かない分は，日別の合計に入り，カレンダーでは機体ごとの帯で描く（I17）．`--no-daemon`は入れない（E4） |
-| D1の1日の書き込み行数 | D1で(b)を選び，上限の50%を超えるなら，Claude Codeの送信の間隔を5分にする |
+| D1の1日の書き込み行数 | Freeの上限（10万行）の50%を超えるなら，Claude Codeの送信の間隔を5分にする |
 | Claude Codeのlogsの要求が届いていないか（`OTEL_LOGS_EXPORTER=none`を最初から設定する） | 届いていたら，計画の前提が崩れたとして止まる |
 | 復号したservice tokenを，userの対話のプロセスとlaunchdのjobが読めるか | 読めなければ，agenixの`owner`・`mode`を直す |
 
@@ -230,7 +231,8 @@ U2の採取が無い場合は，フェーズ7の時点の採取だけになり�
 | 点 | 確かめる時期 | 決めてある扱い |
 |---|---|---|
 | Claude Codeの対話のセッションの，無操作の間の送信 | フェーズ2 | フェーズ2の表の分岐 |
-| Codexの要求のCPU時間 | フェーズ1・2 | D1の判断と，フェーズ2の表の分岐 |
+| Codexの要求が打ち切られるか | フェーズ1・2 | D1の決定と，フェーズ2の表の分岐 |
+| D1の容量（Freeは1DB 500MB） | フェーズ2で，1日の`activity`の行数から1年の増え方を見積もる | 見積もりで3年以内に上限の50%に届くなら，古い`activity`を消すCron Triggerを足す．日別の合計（`daily`）は消さない |
 | CodexのTUIがdaemonを経由する条件 | フェーズ2．その後はCodexを更新したときに，起動IDの無い利用量の割合で | I17．割合が大きくなったらE4として扱う |
 | service tokenのJWTに`common_name`があるか | フェーズ1 | 無ければ，JWTの中でservice tokenを識別するclaimに替える．pathごとのaudの照合は変えない |
 | Honoの`jwk` middlewareでaud・issuerを照合できるか | フェーズ1 | できなければpayloadを照合する |
