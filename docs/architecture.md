@@ -126,12 +126,12 @@ Claude Codeのlogsは，最初の反映から`OTEL_LOGS_EXPORTER=none`で止め�
 
 | 資源 | 設定 |
 |---|---|
-| Worker `agent-usage` | custom domain `usage.<domain>`．`workers_dev = false`，`preview_urls = false`（Accessを迂回するURLを作らない）．Workers Logsを有効にし，bodyとheaderはlogに出さない |
+| Worker `agent-usage` | custom domain `usage.<domain>`．`workersDev: false`，`previewUrls: false`（Accessを迂回するURLを作らない）．Workers Logsを有効にし，bodyとheaderはlogに出さない |
 | Accessのapp（閲覧） | `usage.<domain>`．userのメールアドレスだけを，GitHubかOTPのログインで許可する |
 | Accessのapp（受け口） | `usage.<domain>/v1`．service token `agent-usage-ingest`（期限1年）だけを許可する（Service Auth）．Accessは，より具体的なpathのappを優先する．期限の前に`refresh`（同じclient ID・secretのまま期限を延ばすAPI）で延ばす．secretが漏れたときは`rotate`（client IDを変えずにsecretを作り直し，古いsecretを無効にするAPI）を使い，agenixを差し替える．どちらもAccessのpolicyとWorkerの照合先は変わらない |
 | D1 `agent-usage` | 下のschema |
 | Cron Trigger | 毎日1回，7日より古い`seen_requests`を消す |
-| Workerの変数 | Accessのteam domain，2つのappのaud（D2の決定でpublicのrepoに入れる）．service tokenのclient IDと，閲覧を許すメールアドレス（D3）は`wrangler secret` |
+| Workerの変数 | Accessのteam domain，2つのappのaud（D2の決定でpublicのrepoに入れる）．service tokenのclient IDと，閲覧を許すメールアドレス（D3）はWorkerのsecret |
 
 ### 認証
 
@@ -257,7 +257,7 @@ CREATE TABLE seen_requests (
 
 ### 回帰の確認
 
-テストはvitestと`@cloudflare/vitest-pool-workers`（MiniflareのD1）で，合成のOTLP JSONを使う．
+テストはvitestと`@cloudflare/vitest-plugin`（`cloudflare.config.ts`を読み，MiniflareのD1を使う）で，合成のOTLP JSONを使う．
 
 - Claudeの要求1件から，日別の行と5分枠の行が期待どおりにできる
 - Codexの要求（`cache_write_input`が0でないもの）から，`total`が捨てられ，`input`が`cached_input`と`cache_write_input`を引いた値になる
@@ -305,6 +305,7 @@ codexbarが選ばれた（日・機体・ツール）では，モデル別の内
 - **Worker**：TypeScriptとHono．Cloudflare Workersで標準的に使われ，先行のccunified-dashboard・cc-monitor-workerも採用している．JWTの検証は，Honoの`jwk` middleware（JWKSで署名と期限を検証）を使い，aud・issuer・主体の照合がそのoptionsで足りなければpayloadを照合する
 - **DB**：D1．保存期間の期限が無く，Workerからbindingで使える
 - **画面**：Workers Static Assetsに置くHTMLとTypeScript．グラフはcdnjsのChart.js（版を固定）
-- **テスト**：vitestと`@cloudflare/vitest-pool-workers`
-- **開発環境**：repoのnix devshell（node・wrangler）．基本の環境にnodeを置かない方針に合わせる
+- **テスト**：vitestと`@cloudflare/vitest-plugin`
+- **Cloudflareの操作**：cf（Cloudflareの新しい公式CLI）．設定は`cloudflare.config.ts`，buildはCloudflareのVite pluginで行う．Cloudflareは，cfの正式版の後はwranglerを保守だけにすると告げているので，長く使う構成としてcfを選ぶ．cfとVite pluginの2.0は2026-12-04の時点でrc（release candidate）なので，版を固定する．Accessの操作は，確かめ済みのCloudflareの公式MCPで行い，cfのログインのscopeを広げない
+- **開発環境**：repoのnix devshell（node 22）．cfはdevDependenciesに入れる．基本の環境にnodeを置かない方針に合わせる
 - **機体の側のスクリプト**：bash・jq・curl．codexbarの出力からprojectのpathを落としてから送る

@@ -42,9 +42,9 @@ Codexの1回の送信は1.0〜1.6MBである．大半は内部の診断のmetric
 
 ### D2 deployの設定：publicのrepoに入れる
 
-`wrangler.jsonc`とWorkerの変数に，D1のdatabase ID，custom domainの名前，Accessのteam domain，2つのappのaudを書き，publicのrepoに入れる．どれも秘密ではない．D1のIDとaudは，Cloudflareの認証が無ければ使えない．domainは，dotfiles（public）が既に同じdomainの他のsubdomainを出している．
+`cloudflare.config.ts`とWorkerの変数に，D1のdatabase ID，custom domainの名前，Accessのteam domain，2つのappのaudを書き，publicのrepoに入れる．どれも秘密ではない．D1のIDとaudは，Cloudflareの認証が無ければ使えない．domainは，dotfiles（public）が既に同じdomainの他のsubdomainを出している．
 
-service tokenの値・client IDと機体名は，repoに入れない．この計画の文書には，wranglerのOAuthの期限切れ，Claude Codeのサインインの期限，Mac Studioのタイムゾーンの設定の変更日など，accountや機体の状態も書いてある．秘密でも機体を特定する情報でもないので，文書はそのまま公開する．
+service tokenの値・client IDと機体名は，repoに入れない．この計画の文書には，cf CLIが未ログインであること，Claude Codeのサインインの期限，Mac Studioのタイムゾーンの設定の変更日など，accountや機体の状態も書いてある．秘密でも機体を特定する情報でもないので，文書はそのまま公開する．
 
 ### D3 ダッシュボードに入れる人：userのGitHubのアカウント
 
@@ -53,7 +53,7 @@ AccessのGitHubのログインで，userのGitHubのアカウントのメール�
 1. 閲覧のappに，既存の再利用できるpolicyのうち，userのエンジニアリングの用途のメールアドレス1件を許可するものを付けて作る（policyの名前は所有者のprivateな記録にある）
 2. agentがuserのChromeで閲覧のappを開き，GitHubでログインする
 3. 入れればそのまま使う．断られたら，Accessの拒否の画面に出るメールアドレス（GitHubがAccessに渡したもの）を許可する新しいpolicyを作り，閲覧のappに付け替える
-4. 決めたメールアドレスを，Workerの`wrangler secret`にも入れる
+4. 決めたメールアドレスを，Workerのsecret（`cf workers secrets update`）にも入れる
 
 ## goの範囲
 
@@ -81,7 +81,7 @@ goの後，agentは次の操作を聞かずに行う．
 
 | # | 作業 | 理由 |
 |---|---|---|
-| U1 | `wrangler login`の同意を押す（agentが起動し，ブラウザに出る許可の画面でuserが押す） | wranglerのOAuthが期限切れで，更新に失敗した |
+| U1 | `cf auth login`の同意を押す（agentがscopeを絞って起動し，ブラウザに出る許可の画面でuserが押す） | この機体のcfは未ログインである |
 | U2 | MacBook Airで，今日のうちに過去分を保存する（下のコマンド） | Claude Codeは30日より古い会話の記録を消すので，取り込める範囲が日々減る |
 | U3 | Mac StudioのClaude Codeに再ログインする（`claude auth login`，2026-12-05〜08の前） | サインインの期限が近く，実装を担うClaude Codeが止まる |
 | U5 | Chromeで，GitHubでログインする既存のAccessのappを一度開き，ログインした状態にしておく（済んでいれば不要） | フェーズ4・6の本番の確認を，agentが同意の画面で止まらずに行うため |
@@ -106,14 +106,15 @@ ls -la "$d"
 
 作業
 
-- repoの土台：nixのdevshell（node・wrangler），TypeScript・Hono・vitest・`@cloudflare/vitest-pool-workers`
+- repoの土台：nixのdevshell（node 22），devDependenciesのcf・Vite・`@cloudflare/vite-plugin`・TypeScript・Hono・vitest・`@cloudflare/vitest-plugin`．cfとvite-pluginはrcなので版を固定する
+- 最初に，空のWorkerを`cf build`・`cf deploy`で本番のcustom domainに出し，Cron Triggerが登録されることまで確かめる（rcの道具が通しで動くことの確認）
 - D1のschemaのmigration（architecture.mdのschema）
 - `/v1/metrics`・`/v1/import/codexbar`・`/api/summary`・`/api/activity`と，不変条件I1〜I18のすべて
 - JWTの検証（pathごとのaud・issuer・主体）
-- `wrangler.jsonc`：custom domain，`workers_dev = false`，`preview_urls = false`，Cron Trigger，Workers Logs
+- `cloudflare.config.ts`：custom domain（`domains`），`workersDev: false`，`previewUrls: false`，Cron Trigger（`triggers.scheduled`），Workers Logs（`observability`，標本は100%）
 - Access：閲覧のapp，受け口のapp，service token（ClaudeがCloudflareのAPIで作る）
 - service tokenをagenixに入れ，期限の日付をdotfiles-privateに記録する（Claude）
-- 閲覧を許すメールアドレス（D3）とservice tokenのclient IDを，`wrangler secret`で入れる
+- 閲覧を許すメールアドレス（D3）とservice tokenのclient IDを，`cf workers secrets update`で入れる
 - service tokenの更新の手順書：期限の前は`refresh`で延ばす（agenixもAccessもWorkerも変えない）．secretが漏れたときは`rotate`でsecretを作り直し，agenixを差し替えて両機体に反映する（client IDは変わらないので，AccessのpolicyとWorkerの照合先は変えない）
 - 1.6MB相当の合成のCodexの要求を作るスクリプト（個人の情報を含まない）
 
@@ -171,7 +172,7 @@ ls -la "$d"
 終わりの条件
 
 - `launchctl kickstart`でjobを手で1回実行し，成功のlogが出る
-- D1を直接読み（`wrangler d1 execute`），設定反映日より前の全期間の各日の値が，採取の値と一致する．APIの3つの期間の合計も，D1から計算した値と一致する
+- D1を直接読み（`cf d1 query`），設定反映日より前の全期間の各日の値が，採取の値と一致する．APIの3つの期間の合計も，D1から計算した値と一致する
 - jobをもう1回実行しても値が変わらない
 
 ### フェーズ4 ダッシュボード（合計の表示）
@@ -185,7 +186,7 @@ ls -la "$d"
 
 終わりの条件
 
-- `wrangler dev`の画面で，3つの期間と3つの分け方をagentがブラウザで操作し，表示の値がAPIの値と一致する
+- `cf dev`の画面で，3つの期間と3つの分け方をagentがブラウザで操作し，表示の値がAPIの値と一致する
 - 本番の画面を，userのChrome（GitHubでログイン済み）でagentが開き，同じ確認をする．同じChromeから`/v1/metrics`へのPOSTがAccessで止まる（閲覧のログインでは書き込めない）ことも確かめる．同意の画面などで止まった場合は，本番の確認をuserに頼む（完成の定義の3つ目）
 
 ### フェーズ5 照合
@@ -212,7 +213,7 @@ ls -la "$d"
 - Claudeは`session.id`ごと，Codexは起動IDごとに帯を描く．セッション不明のCodexの分は，機体ごとの1本の帯にする
 - 15分以上活動の無い所で帯を分ける（cc-calendarの既定に合わせる）
 
-終わりの条件：`wrangler dev`の画面で，活動のある週を開き，帯が`activity`の行と一致することをagentがブラウザで確かめた．本番の画面はフェーズ4と同じ扱いにする．
+終わりの条件：`cf dev`の画面で，活動のある週を開き，帯が`activity`の行と一致することをagentがブラウザで確かめた．本番の画面はフェーズ4と同じ扱いにする．
 
 ### フェーズ7 MacBook Airに広げる
 
@@ -237,6 +238,8 @@ U2の採取が無い場合は，フェーズ7の時点の採取だけになり�
 | service tokenのJWTに`common_name`があるか | フェーズ1 | 無ければ，JWTの中でservice tokenを識別するclaimに替える．pathごとのaudの照合は変えない |
 | Honoの`jwk` middlewareでaud・issuerを照合できるか | フェーズ1 | できなければpayloadを照合する |
 | OTelとcodexbarの差の大きさ | フェーズ5 | フェーズ5の表 |
+| cf（1.0.0-rc.7）と`@cloudflare/vite-plugin`（2.0のrc）で，build・deploy・custom domain・Cron Triggerが通るか | フェーズ1の最初 | rcの不具合で進めなくなったら，wranglerに切り替えて進め，そのことを報告する |
+| cfのログインのscopeを`--scopes`で絞れるか | U1 | 絞って断られたら既定で要求し，許可の画面で不要なscopeを外す |
 | MacBook AirへのSSHの経路 | フェーズ7 | 無くても，launchdが自動で取り込むので，userの`darwin-switch`だけで済む |
 
 ## 完成の後に足すもの
