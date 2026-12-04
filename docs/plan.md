@@ -15,12 +15,12 @@
 
 ## goの後，userの判断なしで完成まで進められるか
 
-フェーズ1〜6は，goの後にuserの判断なしで進められる．ただし，すべてがgoの当日に終わるわけではない．フェーズの依存は，1→2→3→4→6の順で，5は2の後に観測の期間を経て，他のフェーズと別に終わる．
+フェーズ1〜6は，goの後にuserの判断なしで進められる．ただし，すべてがgoの当日に終わるわけではない．フェーズの依存は，1→2→3→4→6の順で，5は3の後に観測の期間を経て，他のフェーズと別に終わる．D1で(a)を選べば，goの後にuserの判断が必要になる点は無い．(b)を選ぶと，CodexのCPU時間が上限を超えたときに1回だけ判断が必要になる．
 
 | 範囲 | フェーズ | 終わる時期 | 前提 |
 |---|---|---|---|
 | agentが続けて進める | 1・2・3・4・6 | goの当日 | U1が済み，D1で(a)を選んだならU4も済んでいる |
-| 丸1日分の記録が必要 | 5 | 設定反映日の翌日から7日以内 | goの日に，このセッションへ翌日の10時ごろの再開を予約する（`CronCreate`．セッションの中だけで有効）．セッションが閉じていれば，userが「照合を進めて」と送る（判断は不要） |
+| 丸1日分の記録が必要 | 5 | 設定反映日の翌々日から，最長で設定反映日の8日後 | goの日に，このセッションへ毎日10時ごろの確認を予約する（`CronCreate`．セッションの中だけで有効で，フェーズ5が終われば消す）．セッションが閉じていれば，userが「照合を進めて」と送る（判断は不要） |
 | userの操作が必要 | 7 | userがMacBook Airを起動し，`darwin-switch`を実行した後 | U2が済んでいる |
 
 途中で止まって報告するのは，次のときだけである．計測の結果で分かれる点（フェーズ2の表）は，分岐を先に決めてあるので止まらない．
@@ -35,8 +35,8 @@
 
 Codexの1回の送信は1.0〜1.6MBである．大半は内部の診断のmetricで，利用量は1ターンあたり6〜12個のdatapointにすぎないが，WorkerはJSONの全体をparseする必要がある．Workers FreeのCPU時間の上限は1要求10msで，Cloudflareの文書は大きなpayloadのparseに10〜20msかかると書いている．D1の書き込みの行数（Freeは1日10万行）は，1要求あたり約10行の見積もりでは足りる見込みで，判断を分けるのはCPU時間である．
 
-- **(a) Workers Paid（$5/月）を先に契約する（推奨）**：CPUは1要求30秒（既定），D1の書き込みは月5,000万行，1DB 10GBになる．計測の結果を待たずに，Codexのカレンダーまで作れる．
-- **(b) Freeで始める**：フェーズ1・2でCPU時間を計測する．Codexの要求が上限を超えたら，そこで止まり，userに2つから選んでもらう．1つ目はPaidを契約して続けること，2つ目はCodexのOTelを止め，Codexの合計を毎晩のcodexbarの取り込みだけにすること（Codexのカレンダーは出ず，完成の定義からCodexの新しいOTelを外す）である．
+- **(a) Workers Paid（$5/月）を先に契約する（推奨）**：CPUは1要求30秒（既定），D1の書き込みは月5,000万行，1DB 10GBになる．計測の結果を待たずに，Codexのカレンダーまで作れ，goの後にuserの判断が必要になる点が無くなる．
+- **(b) Freeで始める**：フェーズ1で，1.6MB相当の合成のCodexの要求を本番に20回送り，CPU時間が1回も上限を超えなければ合格とする．フェーズ2でも，実際のCodexの要求のCPU時間を見続ける．どちらかで上限を超えたら，そこで止まり，userに2つから選んでもらう．1つ目はPaidを契約して続けること，2つ目はCodexのOTelを止め，Codexの合計を毎晩のcodexbarの取り込みだけにすること（Codexのカレンダーは出ず，完成の定義からCodexの新しいOTelを外す）である．
 
 ### D2 deployの設定をpublicのrepoに入れるか
 
@@ -59,7 +59,7 @@ goの後，agentは次の操作を聞かずに行う．
 - CloudflareでD1を作り，Workerをdeployし，custom domain・Accessの2つのapp・policy・service token（期限1年）・Workerのsecretを作る
 - 合成の試験データをD1に書き，確かめた後に消す（機体名`synthetic-test`の行だけ）
 - codexbarの新しい採取で，同じ（日・機体・ツール）の`source = 'codexbar'`の行を，同じtransactionの中で置き換える（I10．OTelの行は消さない）
-- Mac Studioの2026-12-03の採取のファイルの名前に，機体のタイムゾーン（`+0900`）を足す．採取した機体のタイムゾーンが+0900であることを`date +%z`で確かめてから行う
+- Mac Studioの2026-12-03の採取のファイルの名前に，機体のタイムゾーン（`+0900`）を足す．採取した時点のタイムゾーンがAsia/Tokyoであったことは，`/etc/localtime`がAsia/Tokyoを指し，最後に変わったのが採取より前の2026-11-10であることで確かめた
 - dotfilesとdotfiles-privateの変更（settings.json・config.toml・shim・launchd・agenixのsecret・flake inputの追加とflake.lockの更新）のcommitとpush
 - Mac Studioでの`darwin-switch`の実行と，launchdのjobの手動の実行
 - 実装と計測のために，Codex・Claude Codeをhcの端末で起動する
@@ -81,6 +81,7 @@ goの後，agentは次の操作を聞かずに行う．
 | U2 | MacBook Airで，今日のうちに過去分を保存する（下のコマンド） | Claude Codeは30日より古い会話の記録を消すので，取り込める範囲が日々減る |
 | U3 | Mac StudioのClaude Codeに再ログインする（`claude auth login`，2026-12-05〜08の前） | サインインの期限が近く，実装を担うClaude Codeが止まる |
 | U4 | D1で(a)を選んだら，CloudflareのダッシュボードでWorkers Paidを契約する | 有料のplanはAPIで契約できない |
+| U5 | Chromeで，GitHubでログインする既存のAccessのappを一度開き，ログインした状態にしておく（済んでいれば不要） | フェーズ4・6の本番の確認を，agentが同意の画面で止まらずに行うため |
 
 U2のコマンド（MacBook Airの端末で実行する）：
 
@@ -94,7 +95,7 @@ ls -la "$d"
 
 ## フェーズ
 
-各フェーズは，依存する前のフェーズ（1→2→3→4→6，5は2の後）が動く状態で終わってから始める．実装（コード・テスト・migration・deploy）はCodex（`cx personal`，hcの端末）が行い，Claudeが指示・レビュー・Cloudflare Accessとagenixの操作・照合を行う．
+各フェーズは，依存する前のフェーズ（1→2→3→4→6，5は3の後）が動く状態で終わってから始める．実装（コード・テスト・migration・deploy）はCodex（`cx personal`，hcの端末）が行い，Claudeが指示・レビュー・Cloudflare Accessとagenixの操作・照合を行う．
 
 ### フェーズ1 受け口と取り込みのAPIをdeployする
 
@@ -104,7 +105,7 @@ ls -la "$d"
 
 - repoの土台：nixのdevshell（node・wrangler），TypeScript・Hono・vitest・`@cloudflare/vitest-pool-workers`
 - D1のschemaのmigration（architecture.mdのschema）
-- `/v1/metrics`・`/v1/import/codexbar`・`/api/summary`・`/api/activity`と，不変条件I1〜I17のすべて
+- `/v1/metrics`・`/v1/import/codexbar`・`/api/summary`・`/api/activity`と，不変条件I1〜I18のすべて
 - JWTの検証（pathごとのaud・issuer・主体）
 - `wrangler.jsonc`：custom domain，`workers_dev = false`，`preview_urls = false`，Cron Trigger，Workers Logs
 - Access：閲覧のapp，受け口のapp，service token（ClaudeがCloudflareのAPIで作る）
@@ -120,7 +121,7 @@ ls -la "$d"
 - 本番で，service tokenの無い要求がWorkerに届かない（Accessのログインに転送される）
 - 本番で，service tokenで`/api/summary`を呼ぶと403になる
 - `*.workers.dev`とpreview URLでWorkerに届かない
-- 1.6MB相当の合成のCodexの要求の，CPU時間（Workers Logs）とD1の書き込み行数を記録した
+- 1.6MB相当の合成のCodexの要求を20回送り，CPU時間（Workers Logs）とD1の書き込み行数を記録した
 
 ### フェーズ2 Mac Studioから送り始める
 
@@ -137,7 +138,7 @@ ls -la "$d"
 
 | 計測 | 分岐 |
 |---|---|
-| Claude Codeの対話のセッションが，起動直後の無操作と，1回使った後の無操作で，要求を送るか（それぞれ3周期以上） | 無操作の間も送り続けるなら，`OTEL_METRIC_EXPORT_INTERVAL`を300000（5分）にする．5分枠のずれは1枠以内に収まる |
+| Claude Codeの対話のセッションが，起動直後の無操作と，1回使った後の無操作で，要求を送るか（それぞれ3周期以上） | 無操作の間も送り続けるなら，`OTEL_METRIC_EXPORT_INTERVAL`を300000（5分）にする |
 | Workerの1要求のCPU時間（Workers Logs）とD1の書き込み行数 | D1で(b)を選び，Codexの要求が上限を超えるなら，止まってuserに選んでもらう（D1の(b)の2つ） |
 | Codexの利用量のうち，shimの起動IDが付かない分の割合 | 付かない分は，日別の合計に入り，カレンダーでは機体ごとの帯で描く（I17）．`--no-daemon`は入れない（E4） |
 | D1の1日の書き込み行数 | D1で(b)を選び，上限の50%を超えるなら，Claude Codeの送信の間隔を5分にする |
@@ -147,7 +148,8 @@ ls -la "$d"
 終わりの条件
 
 - D1に，Mac Studioの機体名で，Claude CodeとCodexのOTelの行がある
-- 計測のためにshimを通して起動したCodexのセッション（gitのrepoの中で起動したもの）の5分枠の行に，起動IDとprojectが付いている．起動IDの無い分は，I17のとおり`session_key`が`''`で入っている
+- shimが付けた属性が届くことを確かめるため，gitのrepoの中で，shimを通して`--no-daemon`付きで起動したCodexのセッションの5分枠の行に，起動IDとprojectが付いている
+- 既定の起動（`--no-daemon`無し）のCodexのセッションの行が，起動IDがあれば起動単位で，無ければI17のとおり`session_key`が`''`で入っている（どちらでも合格）
 - 上の計測の結果と，選んだ分岐をdocsに記録した
 
 ### フェーズ3 過去分の取り込みと毎晩の取り込み
@@ -186,7 +188,7 @@ ls -la "$d"
 
 **goal**：OTelがcodexbarと同じ値を出せるかをツールごとに確かめ，差と原因を記録する．期限を区切り，合格しなくても記録して終える．
 
-設定反映日の翌日から7日以内の，そのツールの利用がある日（最大3日）を対象にする．（日・機体・ツール）ごとに，OTelの4つの種別とcodexbarの日別の内訳を比べ，モデル別の合計も比べる．Codexは，価格表の計算値と`reported_cost_usd`（I15）も比べる．
+フェーズ3の毎晩の取り込みが動いていることを前提にする．対象は，設定反映日の翌日から7日間のうち，そのツールの利用がある日（最大3日）である．ある日を比べられるのは，その日が終わり，翌朝の毎晩の取り込みが成功した後なので，最初の確認は設定反映日の翌々日の10時ごろになる．予約した確認は，そのたびに比べられる日を比べ，3日分がそろうか，7日間の最後の日の翌朝の取り込みが終わるまで（最長で設定反映日の8日後）毎日くり返す．（日・機体・ツール）ごとに，OTelの4つの種別とcodexbarの日別の内訳を比べ，モデル別の合計も比べる．Codexは，価格表の計算値と`reported_cost_usd`（I15）も比べる．
 
 | 結果 | 扱い |
 |---|---|
@@ -196,7 +198,7 @@ ls -la "$d"
 | 価格表の計算値と`reported_cost_usd`が10%を超えて違う | 価格表を公式のページで確かめ直す |
 | 7日の間に利用の無いツール | 「未照合」と記録する |
 
-終わりの条件：対象の日をすべて比べ，ツールごとに「合格」「未合格（差・原因の仮説・合計への影響）」「未照合」のどれかをdocsに記録した．未合格でも，I6で合計はcodexbarの値に補われるので，完成を妨げない．
+終わりの条件：対象の日をすべて比べ，ツールごとに「合格」「未合格」「未照合」のどれかをdocsに記録した．未合格の日には，差，原因の仮説，I6がどちらの出所を選んだか，選ばれた値に残る差を記録する．未合格でも完成を妨げない．
 
 ### フェーズ6 カレンダー
 
