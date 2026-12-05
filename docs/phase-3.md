@@ -8,7 +8,7 @@ Mac Studioで，毎晩の取り込み（`agent-usage-sync`）を手で実行し�
 |---|---|
 | `launchctl kickstart`でjobを手で1回実行し，成功のlogが出る | `darwin-switch`でjobを登録した後，`launchctl kickstart`で実行し，終了コード0で終わった．最初の実行は`agent-usage-import`がPATHに無く失敗したので，wrapperのPATHに自分の`bin`を足して直した（dotfiles-private） |
 | D1の各日の値が採取の値と一致する | `cf d1 query`で読んだcodexbarの日別の値は，Claude Codeの39日分，Codexの49日分とも，採取の値と全件一致した．差のある日は0日で，合計も一致した |
-| APIの3つの期間の合計がD1から計算した値と一致する | 未確認．`/api/*`は閲覧のappのログイン（Chrome）でしか呼べないので，フェーズ4の本番の画面の確認で，画面・API・D1の3つを突き合わせる |
+| APIの3つの期間の合計がD1から計算した値と一致する | 一致した．直近90日の日別の値を，APIとD1からの計算で比べ，不一致は0日であった（phase-4.md） |
 | jobをもう1回実行しても値が変わらない | 2回目の実行の後も，両ツールの日別の値は変わらなかった |
 
 ## 会話の記録の同期
