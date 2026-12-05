@@ -253,5 +253,5 @@ U2の採取が無い場合は，フェーズ7の時点の採取だけになり�
 |---|---|---|
 | E1 | 秘書のVMのOpenClaw（Codexのモデル・ローカルのモデル） | OpenClawのexporterはprotobufだけなので，Workerにprotobufの受信を足すか，`sessions.usage`を定期に読むスクリプトにするか．omlxの呼び出しが利用量を記録しているか．VMのcodexbarのCodexの集計と二重にならないか．VMのタイムゾーン |
 | E2 | Claude Codeのevent（`api_request`）で，カレンダーを要求単位に細かくする | 送信量と，本文を送らない設定の管理 |
-| E3 | 送信量が増えたときのOTel Collector | 常駐のプロセスを増やすか |
+| E3 | 各機体にOTel Collectorを置き，Claude CodeとCodexのOTelをWorkerとGrafanaの両方に送る．送信量が上限に近づいたときに，機体の側でまとめて要求を減らす役も持たせる | 各機体（Mac Studio・MacBook Air）に常駐のプロセス（launchd）を増やすか．Grafanaの置き場所（Grafana Cloudか自前か）と，deltaのmetricをcumulativeに変換するか（Prometheus系はcumulativeを前提とする） |
 | E4 | Codexのカレンダーをスレッド単位にする | CodexのOTelのlogのeventにあるスレッドのIDを使うか，daemonを経由する分が増えたらshimに`--no-daemon`を入れるか．どちらもuserの判断が必要 |
