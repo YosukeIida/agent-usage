@@ -2,7 +2,7 @@
   "name": "agent-usage",
   "private": true,
   "type": "module",
-  "scripts": {"build": "cf build", "test": "vitest run", "typecheck": "tsc --noEmit && tsc -p public"},
+  "scripts": {"build": "cf build", "test": "vitest run && bash test/client.test.sh", "typecheck": "tsc --noEmit && tsc -p public"},
   "dependencies": {"hono": "4.13.23"},
   "devDependencies": {
     "cf": "1.0.0-rc.7",

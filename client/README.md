@@ -3,7 +3,5 @@
 macOSで`agent-usage-headers`，`agent-usage-import`，`agent-usage-sync`をPATHに置く．取り込みにはjqとcurl，毎晩の同期にはCodexBarのCLIも必要である．
 
 - `agent-usage-headers`は`AGENT_USAGE_TOKEN_FILE`で指定したファイルを読む．既定は`~/.config/agent-usage/token.env`．ファイルには`AGENT_USAGE_CLIENT_ID=値`と`AGENT_USAGE_CLIENT_SECRET=値`を1行ずつ，引用符を付けずに書く．標準出力は認証情報を含むJSONなので，Claude Codeの`otelHeadersHelper`とCodexの`headers_helper`に渡す．
-- `agent-usage-import <採取ファイル>`は`YYYY-MM-DD_<機体名>_+0900_<claude|codex>.json`を受け取る．採取時刻にはJSONの`updatedAt`を使い，機体名はヘッダーヘルパーから取得する．
-- `agent-usage-sync`は`~/.local/share/agent-usage/backfill/`の採取を古い順に送り，全要求が成功したファイルを`imported/`に移す．続いてCodexBarから採取して送信し，ツールごとの成功日を`~/.local/state/agent-usage/`に保存する．採取日数は開始日と当日を含めて数える．
 
-`bash test/client.test.sh`は合成の採取とローカルの応答を使い，ヘッダー，データの変換，413時の再送，同期状態を検証する．
+保存済みの採取は`YYYY-MM-DD_<機体名>_+0900_<claude|codex>.json`の名前で`~/.local/share/agent-usage/backfill/`に置く．手動で1件取り込むには`agent-usage-import <採取ファイル>`を使う．

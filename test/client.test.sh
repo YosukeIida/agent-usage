@@ -4,6 +4,7 @@ set -euo pipefail
 root=$(cd "$(dirname "$0")/.." && pwd)
 scratch=$(mktemp -d)
 trap 'rm -rf -- "$scratch"' EXIT
+unset AGENT_USAGE_TOKEN_FILE
 export TZ=Asia/Tokyo
 export HOME="$scratch/home"
 export PATH="$scratch/bin:$root/client:$PATH"

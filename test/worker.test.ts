@@ -154,6 +154,13 @@ describe('OTLP', () => {
     expect(await rows('daily')).toMatchObject([{ kind: 'input', value: 100 }])
   })
 
+  it('leaves liveness unchanged for diagnostics alone', async () => {
+    await db.prepare('INSERT INTO last_seen VALUES (?,?,?)').bind('synthetic-test', 'claude', 1).run()
+    const previous = await rows('last_seen')
+    expect((await send(otlp([metric('diagnostics', [], 2)]))).status).toBe(200)
+    expect(await rows('last_seen')).toEqual(previous)
+  })
+
   it('accepts missing optional Codex series and clears unknown session and project', async () => {
     expect((await send(otlp([codex()]))).status).toBe(200)
     expect(await rows('activity')).toMatchObject([{ kind: 'tokens', value: 110, project: '', session_key: '' }])
@@ -177,6 +184,35 @@ describe('OTLP', () => {
     expect(await rows('daily')).toMatchObject([{ value: 100 }])
     expect((await send(body, { machine: 'synthetic-other' })).status).toBe(200)
     expect(await rows('daily')).toMatchObject([{ value: 100 }, { value: 100 }])
+  })
+
+  it('keeps request bodies and headers out of failure logs', async () => {
+    const spies = (['warn', 'error', 'info', 'log', 'debug'] as const)
+      .map((level) => vi.spyOn(console, level).mockImplementation(() => {}))
+    const machine = 'synthetic-log-machine'
+    const project = 'synthetic-log-project'
+    const body = (value: number) => otlp([claude(value)], [attr('agent_usage.project', project)])
+    const failedDb = {
+      prepare: db.prepare.bind(db),
+      batch: async () => { throw new Error('synthetic database failure') },
+    } as unknown as D1Database
+    try {
+      expect((await send(body(-1), { machine })).status).toBe(400)
+      expect((await send(body(1), { machine, db: failedDb })).status).toBe(503)
+      for (const spy of spies) {
+        for (const args of spy.mock.calls) {
+          const output = JSON.stringify(args, (_, value) => {
+            if (value instanceof Request) return Object.fromEntries(value.headers)
+            if (value instanceof Headers) return Object.fromEntries(value)
+            if (value instanceof Error) return value.message
+            return value
+          })
+          for (const value of [project, machine, ingestJwt]) expect(output).not.toContain(value)
+        }
+      }
+    } finally {
+      for (const spy of spies) spy.mockRestore()
+    }
   })
 
   it('returns 503 and rolls back deduplication when the batch fails', async () => {
@@ -262,6 +298,13 @@ describe('captures and summaries', () => {
       period: { input: 130, total: 130, cost_usd: 0.5 },
       totals: [{ key: 'model-0', input: null, total: 130, cost_usd: 0.5 }],
     })
+  })
+
+  it('rejects eight capture days without writing any of them', async () => {
+    const body = capture()
+    body.days = Array.from({ length: 8 }, (_, i) => ({ ...body.days[0], day: `2026-11-0${i + 1}` }))
+    expect((await ingest(body)).status).toBe(413)
+    await empty()
   })
 
   it('rejects 41 statements atomically and accepts 40 statements across seven days', async () => {
