@@ -81,11 +81,13 @@ personalの`CODEX_HOME`では，managed daemon（`codex app-server --managed-dae
 | 項目 | Claude | Codex |
 |---|---|---|
 | 日別の内訳 | `inputTokens`・`outputTokens`・`cacheReadTokens`・`cacheCreationTokens`・`totalTokens`・`totalCost` | `inputTokens`・`outputTokens`・`cacheReadTokens`・`totalTokens`・`totalCost`（`cacheCreationTokens`は無い） |
-| 合計の関係 | `totalTokens` = input + output + cacheRead + cacheCreation | この採取では`totalTokens` = input + cacheRead + output．後日，inputがcacheReadを含む日も確認した（[フェーズ5](phase-5.md)） |
+| 合計の関係 | `totalTokens` = input + output + cacheRead + cacheCreation | 2026-10-03以前の日は`totalTokens` = input + cacheRead + outputで，`inputTokens`はキャッシュを含まない．2026-10-04以後の日は`totalTokens` = input + outputで，`inputTokens`がcacheReadを含む（2026-12-07に，取り込んだ53日分で確かめた） |
 | モデル別 | `modelBreakdowns[]`の`modelName`・`totalTokens`・`cost`だけで，内訳は無い | 同じ |
 | 日の区切り | 機体のタイムゾーン | 同じ |
 
 Claudeでは，codexbarの日別の内訳はOTelを正規化した4つの種別とそれぞれ対応する．Codexでは，codexbarに`cacheCreationTokens`が無く，キャッシュ書き込みが`inputTokens`に含まれるかは確かめていない．このため，OTelとcodexbarは合計で比べ，種別ごとの差は記録だけにする．codexbarの値にはOTelの正規化を当てない．
+
+`inputTokens`の意味が日によって変わるので，取り込みは`inputTokens`を使わない．日別のinputは，モデル別の`totalTokens`の和からcacheRead・cacheCreation・outputを引いて求める．この値は，Claudeの74日分とCodexの53日分のすべてで，キャッシュを含まないinputになった（2026-12-08，本番のD1）．
 
 ## 送る側の設定
 

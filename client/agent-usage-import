@@ -33,7 +33,6 @@ if type != "array" or length != 1 then error("expected one provider") else .[0] 
     captured_at: (.updatedAt | sub("\\.[0-9]+Z$"; "Z") | fromdateiso8601),
     days: [.daily[] | {
       day: (.date | calendar_day),
-      inputTokens: (.inputTokens | count_value),
       outputTokens: (.outputTokens | count_value),
       cacheReadTokens: (.cacheReadTokens | count_value),
       cacheCreationTokens: ((.cacheCreationTokens // 0) | count_value),
