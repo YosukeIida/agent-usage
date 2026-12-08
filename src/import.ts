@@ -1,11 +1,10 @@
-import { InvalidRequest, isDay, label, nonnegative, tokenKinds } from './db'
+import { InvalidRequest, isDay, label, nonnegative } from './db'
 
 type Capture = {
   tool: 'claude' | 'codex'
   captured_at: number
   days: {
     day: string
-    inputTokens: number
     outputTokens: number
     cacheReadTokens: number
     cacheCreationTokens?: number
@@ -30,17 +29,24 @@ export async function importCapture(db: D1Database, machine: string, capture: Ca
     const keys = [entry.day, machine, capture.tool]
     const at = capture.captured_at
     const current = 'NOT EXISTS (SELECT 1 FROM codexbar_captures WHERE day=? AND machine=? AND tool=? AND captured_at>?)'
-    const tokenValues = [entry.inputTokens, entry.cacheReadTokens, entry.cacheCreationTokens ?? 0, entry.outputTokens]
-    const values = tokenKinds.map((kind, i) => ['*', kind, nonnegative(tokenValues[i])])
+    const cacheRead = nonnegative(entry.cacheReadTokens)
+    const cacheWrite = nonnegative(entry.cacheCreationTokens ?? 0)
+    const output = nonnegative(entry.outputTokens)
+    const values = [['*', 'cache_read', cacheRead], ['*', 'cache_write', cacheWrite], ['*', 'output', output]]
     const models = new Set<string>()
+    let totalTokens = 0
     for (const model of entry.modelBreakdowns) {
       if (!model || !label(model.modelName) || model.modelName === '*' || models.has(model.modelName)) {
         throw new InvalidRequest('invalid capture model')
       }
       models.add(model.modelName)
-      values.push([model.modelName, 'total', nonnegative(model.totalTokens)],
+      const modelTotal = nonnegative(model.totalTokens)
+      totalTokens += modelTotal
+      values.push([model.modelName, 'total', modelTotal],
         [model.modelName, 'cost_usd', nonnegative(model.cost)])
     }
+    const input = Math.max(0, nonnegative(totalTokens) - cacheRead - cacheWrite - output)
+    values.push(['*', 'input', input])
 
     statements.push(db.prepare(`DELETE FROM daily WHERE day=? AND machine=? AND tool=? AND source='codexbar' AND ${current}`)
       .bind(...keys, ...keys, at))

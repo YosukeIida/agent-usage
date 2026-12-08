@@ -23,7 +23,6 @@ API実装版のD1には`migrations/0001_initial.sql`を適用する．本番で�
   "captured_at": 1796342400,
   "days": [{
     "day": "2026-12-04",
-    "inputTokens": 100,
     "cacheReadTokens": 20,
     "cacheCreationTokens": 10,
     "outputTokens": 5,

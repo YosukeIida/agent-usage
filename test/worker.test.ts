@@ -96,7 +96,7 @@ const codex = (values = { input: 100, output: 10, total: 110 } as Record<string,
 const capture = (tokens = 100, captured_at = 100, models = 1) => ({
   tool: 'claude', captured_at,
   days: [{
-    day, inputTokens: tokens, outputTokens: 0, cacheReadTokens: 0,
+    day, outputTokens: 0, cacheReadTokens: 0,
     modelBreakdowns: Array.from({ length: models }, (_, i) => ({ modelName: `model-${i}`, totalTokens: tokens, cost: 0.5 })),
   }],
 })
@@ -223,6 +223,27 @@ describe('OTLP', () => {
 })
 
 describe('captures and summaries', () => {
+  it.each([
+    ['codex', undefined, 150],
+    ['claude', 100, 50],
+    ['claude', 200, 0],
+  ] as const)('stores %s uncached input with cacheCreationTokens=%s as %i', async (tool, cacheCreationTokens, input) => {
+    const entry = capture(500, 100, 2).days[0]
+    const result = await ingest({
+      tool, captured_at: 100,
+      days: [{ ...entry, cacheReadTokens: 800, cacheCreationTokens, outputTokens: 50 }],
+    })
+    expect(result.status).toBe(200)
+    expect(await rows('daily')).toContainEqual(expect.objectContaining({ model: '*', kind: 'input', value: input }))
+  })
+
+  it('rejects a negative model total before storing the capture', async () => {
+    const body = capture(100, 100, 2)
+    body.days[0].modelBreakdowns[0].totalTokens = -1
+    expect((await ingest(body)).status).toBe(400)
+    await empty()
+  })
+
   it('selects each source by the strict 1% threshold and reselects after late telemetry', async () => {
     const source = async () => {
       const response = await request('/api/summary?range=30d&group=model')

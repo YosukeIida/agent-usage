@@ -44,7 +44,8 @@ for tool in claude codex; do
   jq -n --arg tool "$tool" '[{provider: $tool, updatedAt: "2026-12-03T00:00:00.123Z",
     projects: [{path: "/synthetic/private"}],
     daily: [range(8; 0; -1) | {
-      date: ("2026-12-0" + tostring), inputTokens: ., cacheReadTokens: 2, outputTokens: 3,
+      date: ("2026-12-0" + tostring), inputTokens: (if $tool == "codex" then 120 else 114 end),
+      cacheReadTokens: 2, outputTokens: 3,
       modelBreakdowns: [{modelName: "synthetic-model", totalTokens: 123, cost: 0.01, path: "/synthetic/private"}]
     } | if $tool == "claude" then . + {cacheCreationTokens: 4} else . end]}]' >"$file"
   : >"$TEST_REQUESTS"
@@ -54,7 +55,7 @@ for tool in claude codex; do
     and all(.[]; .tool == $tool and .captured_at == 1796256000)
     and ([.[1:][].days[].day] == [range(1;9) | "2026-12-0" + tostring])
     and (.[1].days[0] == {
-      day: "2026-12-01", inputTokens: 1, cacheReadTokens: 2, outputTokens: 3,
+      day: "2026-12-01", cacheReadTokens: 2, outputTokens: 3,
       cacheCreationTokens: (if $tool == "claude" then 4 else 0 end),
       modelBreakdowns: [{modelName: "synthetic-model", totalTokens: 123, cost: 0.01}]
     })
